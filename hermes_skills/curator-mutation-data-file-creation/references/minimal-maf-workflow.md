@@ -9,7 +9,7 @@ Do not infer this path from repository layout.
 
 Within `workspace.curated`:
 - create `minimal_mutations.maf`
-- run Genome Nexus with `--study-id` only for workspace resolution
+- run `cbio-curation genome-nexus <study_id> <GRCh37|GRCh38>`
 - expect `data_mutations.txt`, `annotations_errors.txt`, and `genome_nexus.log` to be written back into the same directory
 
 ## When this workflow applies
@@ -26,9 +26,9 @@ Do not create `data_mutations.txt` from:
 - clinical assay flags such as exome availability
 - pathway, drug-response, or association tables
 
-## Minimal MAF required by the local runner
+## Minimal MAF required by Genome Nexus
 
-The bundled Genome Nexus runner requires these columns:
+The Genome Nexus HTTP service requires these columns:
 - `Chromosome`
 - `Start_Position`
 - `End_Position`
@@ -50,11 +50,14 @@ Rules:
 
 ## Genome Nexus step
 
-The local runner:
-- validates the canonical `minimal_mutations.maf` before running
-- annotates with MSK isoform override
+The package command:
+- validates the canonical `minimal_mutations.maf`
+- sends the annotation request only through `GENOME_NEXUS_HTTP_URL`
+- keeps candidates isolated until record counts and annotation status are checked
 - writes the canonical `data_mutations.txt`
-- emits a machine-readable JSON result
+- emits a machine-readable JSON result with endpoint and remote Genome Nexus version provenance
 - saves `annotations_errors.txt` and `genome_nexus.log`
+
+Hermes must not invoke a local Java or Docker runner.
 
 Treat `partial_success` as a real warning state. Review both the JSON payload and the generated error report before considering the mutation file usable.

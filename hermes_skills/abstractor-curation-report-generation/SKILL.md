@@ -3,7 +3,7 @@ name: abstractor-curation-report-generation
 description: Use this skill when asked to generate or regenerate a cBioPortal curation report PDF from canonical local paper and supplementary inputs through the package workflow.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # Abstractor curation report generation
@@ -21,14 +21,14 @@ Use this skill when the user asks or you need to generate or regenerate a cBioPo
 ## Procedure
 1. Describe the initialized workspace through the package CLI:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 2. Parse the workspace JSON envelope and use only absolute paths returned under `result` when checking local artifacts.
 3. If workspace discovery fails, stop and report the diagnostic instead of guessing where files should be.
 4. Run the report generator through the package CLI:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation curation-report \
+cbio-curation curation-report \
   --study-id <study_id>
 ```
 5. Parse the JSON envelope printed by `curation-report`; it is the deterministic agent report.

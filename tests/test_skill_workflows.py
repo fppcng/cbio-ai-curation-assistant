@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,7 +20,6 @@ from cbio_curation_assistant.cbioportal.mutations import (
     MafValidationError,
     inspect_maf,
 )
-from cbio_curation_assistant.integrations import genome_nexus
 from cbio_curation_assistant.integrations.pmc import (
     PMCErrorClassification,
     PMCRequestError,
@@ -321,359 +321,116 @@ class GenomeNexusWorkflowTest(unittest.TestCase):
             with self.assertRaisesRegex(MafValidationError, "missing required"):
                 inspect_maf(path, require_status=False)
 
-    def test_cli_accepts_arguments_and_emits_structured_error_json(self) -> None:
-        stdout = io.StringIO()
-        workflow_run = mutation_annotation_workflow.GenomeNexusRun(
-            status="error",
-            error=mutation_annotation_workflow.PipelineError("missing workspace"),
-        )
-        with (
-            patch.object(
-                genome_nexus_command,
-                "run_genome_nexus_annotation",
-                return_value=workflow_run,
-            ) as run_annotation,
-            contextlib.redirect_stdout(stdout),
-        ):
-            code = cli.main(
-                [
-                    "genome-nexus",
-                    "--study-id",
-                    "missing",
-                    "--genome-build",
-                    "GRCh37",
-                    "--image",
-                    "image",
-                    "--timeout",
-                    "1",
-                ]
+    def test_cli_uses_http_service_with_two_required_arguments(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            study_root = Path(tmp_dir) / "pmc123"
+            workspace = study_root / "curated"
+            workspace.mkdir(parents=True)
+            (workspace / mutation_annotation_workflow.MINIMAL_MAF_FILENAME).write_text(
+                self.maf_text(),
+                encoding="utf-8",
             )
 
-        payload = json.loads(stdout.getvalue())
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["command"], "genome-nexus")
-        self.assertEqual(payload["status"], "error")
-        self.assertEqual(payload["error"]["message"], "missing workspace")
-        self.assertIsNone(payload["result"])
-        run_annotation.assert_called_once_with(
-            study_id="missing",
-            genome_build="GRCh37",
-            image="image",
-            timeout=1,
-            force=False,
-        )
+            captured_payload: dict[str, str] = {}
 
-    def test_cli_preserves_success_and_partial_success_contracts(self) -> None:
-        root = Path("/study")
-        common = {
-            "genome_build": "GRCh37",
-            "docker_image": "image",
-            "workspace": root / "curated",
-            "input_file": root / "curated/minimal_mutations.maf",
-            "input_records": 1,
-            "output_records": 1,
-            "successful_annotations": 1,
-            "failed_annotations": 0,
-            "annotation_status_counts": {"SUCCESS": 1},
-            "record_count_mismatch": False,
-        }
-        success_result = mutation_annotation_workflow.GenomeNexusResult(
-            **common,
-            output_file=root / "curated/data_mutations.txt",
-            error_report=root / "curated/annotations_errors.txt",
-            log_file=root / "curated/genome_nexus.log",
-        )
-        attempt = mutation_annotation_workflow.GenomeNexusAttemptArtifacts(
-            attempt_directory=root / "validation/attempts/attempt",
-            candidate_output_file=root
-            / "validation/attempts/attempt/data_mutations.txt",
-        )
-        partial_result = mutation_annotation_workflow.GenomeNexusResult(
-            **{**common, "failed_annotations": 1, "successful_annotations": 0},
-            attempt=attempt,
-            canonical_outputs_preserved=False,
-        )
-
-        cases = (
-            (
-                mutation_annotation_workflow.GenomeNexusRun(
-                    status="success",
-                    result=success_result,
-                ),
-                0,
-            ),
-            (
-                mutation_annotation_workflow.GenomeNexusRun(
-                    status="partial_success",
-                    result=partial_result,
-                    warnings=("one annotation failed",),
-                ),
-                3,
-            ),
-        )
-        for workflow_run, expected_code in cases:
-            with self.subTest(status=workflow_run.status):
-                stdout = io.StringIO()
-                with (
-                    patch.object(
-                        genome_nexus_command,
-                        "run_genome_nexus_annotation",
-                        return_value=workflow_run,
-                    ),
-                    contextlib.redirect_stdout(stdout),
-                ):
-                    code = cli.main(
-                        [
-                            "genome-nexus",
-                            "--study-id",
-                            "pmc123",
-                            "--genome-build",
-                            "GRCh37",
-                        ]
-                    )
-
-                payload = json.loads(stdout.getvalue())
-                self.assertEqual(code, expected_code)
-                self.assertEqual(payload["status"], workflow_run.status)
-                self.assertEqual(payload["result"]["input_records"], 1)
-
-    def test_workflow_promotes_valid_pipeline_output(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            workspace = Path(tmp_dir)
-            input_path = workspace / mutation_annotation_workflow.MINIMAL_MAF_FILENAME
-            attempt_dir = workspace / "attempt"
-            input_path.write_text(self.maf_text(), encoding="utf-8")
-
-            def run_pipeline(
-                *args: object, **kwargs: object
-            ) -> genome_nexus.GenomeNexusExecution:
-                (
-                    attempt_dir / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-                ).write_text(
+            def run_curl(command: list[str], **_kwargs: object) -> SimpleNamespace:
+                payload = json.loads(command[command.index("--data-binary") + 1])
+                captured_payload.update(payload)
+                output_path = study_root / payload["output_file"]
+                output_path.write_text(
                     self.maf_text(include_status=True),
                     encoding="utf-8",
                 )
-                return genome_nexus.GenomeNexusExecution(
-                    command=("docker", "run"),
+                output_path.with_name(
+                    mutation_annotation_workflow.ERROR_REPORT_FILENAME
+                ).write_text("", encoding="utf-8")
+                return SimpleNamespace(
                     returncode=0,
-                    stdout="ok",
-                    stderr="",
-                )
-
-            def create_attempt(*args: object, **kwargs: object) -> Path:
-                attempt_dir.mkdir()
-                return attempt_dir
-
-            with (
-                patch.object(
-                    mutation_annotation_workflow,
-                    "resolve_workspace",
-                    return_value=workspace,
-                ),
-                patch.object(genome_nexus, "check_docker_image"),
-                patch.object(
-                    mutation_annotation_workflow,
-                    "create_attempt_directory",
-                    side_effect=create_attempt,
-                ),
-                patch.object(
-                    genome_nexus, "run_annotation_container", side_effect=run_pipeline
-                ),
-            ):
-                run = mutation_annotation_workflow.run_genome_nexus_annotation(
-                    study_id="pmc123",
-                    genome_build="GRCh37",
-                    image="image",
-                    timeout=1,
-                )
-
-            canonical_output_exists = (
-                workspace / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-            ).is_file()
-            attempt_exists = attempt_dir.exists()
-
-        self.assertEqual(run.status, "success")
-        self.assertIsInstance(
-            run.result, mutation_annotation_workflow.GenomeNexusResult
-        )
-        assert isinstance(run.result, mutation_annotation_workflow.GenomeNexusResult)
-        self.assertEqual(run.result.input_records, 1)
-        self.assertEqual(run.result.successful_annotations, 1)
-        self.assertTrue(canonical_output_exists)
-        self.assertFalse(attempt_exists)
-
-    def test_workflow_reports_partial_success_for_record_count_mismatch(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            workspace = Path(tmp_dir)
-            input_path = workspace / mutation_annotation_workflow.MINIMAL_MAF_FILENAME
-            attempt_dir = workspace / "attempt"
-            input_path.write_text(self.maf_text(), encoding="utf-8")
-
-            def run_pipeline(
-                *args: object, **kwargs: object
-            ) -> genome_nexus.GenomeNexusExecution:
-                (
-                    attempt_dir / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-                ).write_text(
-                    self.maf_text(include_status=True)
-                    + "17\t2\t2\tG\tC\tS2\tSUCCESS\n",
-                    encoding="utf-8",
-                )
-                return genome_nexus.GenomeNexusExecution(
-                    command=("docker", "run"),
-                    returncode=0,
-                    stdout="ok",
-                    stderr="",
-                )
-
-            def create_attempt(*args: object, **kwargs: object) -> Path:
-                attempt_dir.mkdir()
-                return attempt_dir
-
-            with (
-                patch.object(
-                    mutation_annotation_workflow,
-                    "resolve_workspace",
-                    return_value=workspace,
-                ),
-                patch.object(genome_nexus, "check_docker_image"),
-                patch.object(
-                    mutation_annotation_workflow,
-                    "create_attempt_directory",
-                    side_effect=create_attempt,
-                ),
-                patch.object(
-                    genome_nexus, "run_annotation_container", side_effect=run_pipeline
-                ),
-            ):
-                run = mutation_annotation_workflow.run_genome_nexus_annotation(
-                    study_id="pmc123",
-                    genome_build="GRCh37",
-                    image="image",
-                    timeout=1,
-                )
-
-            candidate_exists = (
-                attempt_dir / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-            ).is_file()
-            canonical_output_exists = (
-                workspace / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-            ).exists()
-
-        self.assertEqual(run.status, "partial_success")
-        assert isinstance(run.result, mutation_annotation_workflow.GenomeNexusResult)
-        self.assertTrue(run.result.record_count_mismatch)
-        self.assertEqual(run.result.attempt.attempt_directory, attempt_dir)
-        self.assertTrue(candidate_exists)
-        self.assertFalse(canonical_output_exists)
-
-    def test_force_preflight_failure_preserves_existing_outputs(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            workspace = Path(tmp_dir)
-            input_path = workspace / mutation_annotation_workflow.MINIMAL_MAF_FILENAME
-            output_path = workspace / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-            input_path.write_text(self.maf_text(), encoding="utf-8")
-            output_path.write_text("previous output\n", encoding="utf-8")
-
-            with (
-                patch.object(
-                    mutation_annotation_workflow,
-                    "resolve_workspace",
-                    return_value=workspace,
-                ),
-                patch.object(
-                    genome_nexus,
-                    "check_docker_image",
-                    side_effect=genome_nexus.GenomeNexusIntegrationError(
-                        "docker unavailable"
+                    stdout=json.dumps(
+                        {
+                            "status": "success",
+                            "study_id": "pmc123",
+                            "genome_build": "GRCh38",
+                        }
                     ),
-                ),
-                patch.object(
-                    mutation_annotation_workflow,
-                    "create_attempt_directory",
-                ) as create_attempt,
-            ):
-                run = mutation_annotation_workflow.run_genome_nexus_annotation(
-                    study_id="pmc123",
-                    genome_build="GRCh37",
-                    image="image",
-                    timeout=1,
-                    force=True,
-                )
-
-            self.assertEqual(run.status, "error")
-            self.assertEqual(str(run.error), "docker unavailable")
-            self.assertEqual(
-                output_path.read_text(encoding="utf-8"), "previous output\n"
-            )
-            create_attempt.assert_not_called()
-
-    def test_partial_force_run_preserves_existing_canonical_output(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            workspace = Path(tmp_dir)
-            attempt_dir = workspace / "attempt"
-            input_path = workspace / mutation_annotation_workflow.MINIMAL_MAF_FILENAME
-            output_path = workspace / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-            input_path.write_text(self.maf_text(), encoding="utf-8")
-            output_path.write_text("previous output\n", encoding="utf-8")
-
-            def create_attempt(*args: object, **kwargs: object) -> Path:
-                attempt_dir.mkdir()
-                return attempt_dir
-
-            def run_pipeline(
-                *args: object, **kwargs: object
-            ) -> genome_nexus.GenomeNexusExecution:
-                (
-                    attempt_dir / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-                ).write_text(
-                    self.maf_text(include_status=True, status="FAILED"),
-                    encoding="utf-8",
-                )
-                return genome_nexus.GenomeNexusExecution(
-                    command=("docker", "run"),
-                    returncode=0,
-                    stdout="ok",
                     stderr="",
                 )
 
             with (
+                patch.dict(
+                    os.environ,
+                    {"GENOME_NEXUS_HTTP_URL": "http://genome-nexus:8000"},
+                    clear=True,
+                ),
                 patch.object(
-                    mutation_annotation_workflow,
+                    genome_nexus_command,
                     "resolve_workspace",
                     return_value=workspace,
                 ),
-                patch.object(genome_nexus, "check_docker_image"),
                 patch.object(
-                    mutation_annotation_workflow,
-                    "create_attempt_directory",
-                    side_effect=create_attempt,
-                ),
-                patch.object(
-                    genome_nexus, "run_annotation_container", side_effect=run_pipeline
-                ),
+                    genome_nexus_command.subprocess,
+                    "run",
+                    side_effect=run_curl,
+                ) as curl,
             ):
-                run = mutation_annotation_workflow.run_genome_nexus_annotation(
-                    study_id="pmc123",
-                    genome_build="GRCh37",
-                    image="image",
-                    timeout=1,
-                    force=True,
+                result = genome_nexus_command.run(
+                    [
+                        "pmc123",
+                        "GRCh38",
+                    ]
                 )
 
-            self.assertEqual(run.status, "partial_success")
+            self.assertEqual(result.status, "success")
+            assert isinstance(result.result, dict)
             self.assertEqual(
-                output_path.read_text(encoding="utf-8"), "previous output\n"
+                result.result["genome_nexus_http_url"],
+                "http://genome-nexus:8000",
             )
-            assert isinstance(
-                run.result, mutation_annotation_workflow.GenomeNexusResult
+            self.assertEqual(
+                set(captured_payload),
+                {"study_id", "genome_build", "input_file", "output_file"},
             )
-            self.assertTrue(run.result.canonical_outputs_preserved)
+            self.assertEqual(captured_payload["study_id"], "pmc123")
+            self.assertEqual(captured_payload["genome_build"], "GRCh38")
+            curl_command = curl.call_args.args[0]
+            self.assertEqual(
+                curl_command[curl_command.index("--max-time") + 1],
+                "630",
+            )
             self.assertTrue(
-                (
-                    attempt_dir / mutation_annotation_workflow.OUTPUT_MAF_FILENAME
-                ).is_file()
+                captured_payload["input_file"].startswith(
+                    "validation/attempts/genome_nexus_"
+                )
             )
+            self.assertTrue(
+                captured_payload["output_file"].endswith("/data_mutations.txt")
+            )
+            self.assertTrue(
+                (workspace / mutation_annotation_workflow.OUTPUT_MAF_FILENAME).is_file()
+            )
+            curl.assert_called_once()
+
+    def test_cli_rejects_removed_local_runner_options(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            genome_nexus_command.run(
+                ["pmc123", "GRCh37", "--runner", "docker"]
+            )
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("unrecognized arguments", stderr.getvalue())
+
+    def test_cli_requires_http_service_url(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            result = genome_nexus_command.run(["pmc123", "GRCh37"])
+
+        self.assertEqual(result.status, "error")
+        self.assertEqual(
+            result.error.message,
+            "GENOME_NEXUS_HTTP_URL is required.",
+        )
 
     def test_failed_promotion_rolls_back_all_canonical_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

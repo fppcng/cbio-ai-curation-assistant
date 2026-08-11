@@ -3,7 +3,7 @@
 These checks are derived from the mutation-data section of `curator-cbioportal-dataset-generation/references/cBioPortal_Data_Curation_SOP.md`.
 
 Review before reporting success:
-- Use MSK isoform annotation. The bundled Genome Nexus runner already sets `--isoform-override mskcc`.
+- Use MSK isoform annotation. The Genome Nexus HTTP service sets `--isoform-override mskcc`.
 - Unknown `Entrez_Gene_Id` values should be `0` or blank.
 - No row should carry `NA` as the reference allele.
 - `Reference_Allele` should match `Tumor_Seq_Allele1`.

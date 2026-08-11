@@ -3,13 +3,13 @@ name: curator-clinical-files-creation
 description: Create cBioPortal clinical data files from study publications, supplementary materials, and other available study artifacts. Use during the curation of a complete cBioPortal study or when the user specifically asks to generate, curate, or update only the clinical data files.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # Workflow
 1. Run workspace discovery for the requested study and parse the JSON response:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
@@ -25,7 +25,7 @@ uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describ
 8. Follow `references/clinical_dictionary_mapping.md`. In each selected sheet, inspect every non-empty source column and use its header, values, row granularity, annotations, and study context to decide whether it contains patient- or sample-level clinical information. Do not treat every column or every sheet as clinical, but do not omit a potential clinical fact merely because its header is unfamiliar or ambiguous.
 9. Create one batch query for every source column determined to be clinically relevant, plus every required or derived output column. Preserve the original header; an optional `search_query` may clarify its meaning but must not propose a cBioPortal header. Run:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation clinical-dictionary search \
+cbio-curation clinical-dictionary search \
   --input "<clinical_dictionary_queries.json>" \
   --limit 5 \
   --output "<result.workspace.reports>/clinical_dictionary_mapping.json" \
@@ -39,7 +39,7 @@ Review all candidates and complete every report decision. Choose by meaning, not
   - `data_clinical_patient.txt`, only when patient-level data is available.
 11. Validate the completed report against the generated files:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation clinical-dictionary validate \
+cbio-curation clinical-dictionary validate \
   --report "<result.workspace.reports>/clinical_dictionary_mapping.json" \
   --sample-file "<result.workspace.curated>/data_clinical_sample.txt" \
   --patient-file "<result.workspace.curated>/data_clinical_patient.txt" \

@@ -3,7 +3,7 @@ name: discrete-copy-number-data-creation
 description: Create and validate cBioPortal discrete copy-number alteration files in DISCRETE or DISCRETE_LONG format from source-supported study data.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # Discrete Copy Number Data Creation
@@ -55,7 +55,7 @@ Required metadata fields:
 ## Workflow
 1. Run workspace discovery for the requested study and parse the JSON response:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.

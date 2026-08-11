@@ -3,7 +3,7 @@ name: abstractor-study-download
 description: Use this skill when asked to download or reuse local study source artifacts from PMC using a PMID or PMCID, without redownloading files that already exist.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # cBioPortal study download
@@ -16,11 +16,13 @@ Use this skill when the user asks to download study artifacts for a paper identi
 - Use the download report JSON printed by the package command as the source of truth for status, resolved identifiers, artifacts, warnings, and reuse details.
 - After a successful or partial download, use `cbio-curation workspace describe --study-id <study_id>` when you need canonical workspace paths.
 - Do not infer workspace paths from repository layout or construct them manually in agent reasoning.
+- Use `CBIO_CURATION_ASSISTANT_HOME` exactly as inherited from the environment. Never assign or override it in a command invocation.
+- If the configured study workspace is not writable, report the configuration error and stop. Do not fall back to another storage root.
 
 ## Procedure
-1. Run the package CLI through the project selected by `CBIO_CURATION_ASSISTANT_HOME`:
+1. Run the installed package CLI:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation study-download \
+cbio-curation study-download \
   --identifier "<identifier_value>" \
   --identifier-type "<pmid|pmcid>"
 ```
@@ -29,7 +31,7 @@ uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation study-download \
 4. If the report has `status: partial_success`, surface the warnings explicitly instead of claiming a full download.
 5. If you need canonical workspace paths for follow-up inspection, run discovery using the returned `result.study_id`:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 6. Use the workspace discovery envelope under `result` only for paths; use the download report for what was downloaded, reused, missing, or warned.

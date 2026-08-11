@@ -3,7 +3,7 @@ name: curator-oncotree-consultation
 description: Use this skill when mapping cancer types, histologies, diagnoses, or tumor subtypes to OncoTree terminology.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # cBioPortal OncoTree Mapping
@@ -12,26 +12,26 @@ required_environment_variables:
 Use this skill whenever source disease labels need to be mapped to OncoTree values for cBioPortal study files.
 
 ## Tool command
-Run the OncoTree search through the package CLI and the project selected by `CBIO_CURATION_ASSISTANT_HOME`:
+Run the OncoTree search through the installed package CLI:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation oncotree-search \
+cbio-curation oncotree-search \
   -q '<disease or subtype text>' \
   --json
 ```
 
 Example:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation oncotree-search \
+cbio-curation oncotree-search \
   -q 'combined hepatocellular and intrahepatic cholangiocarcinoma' \
   --json
 ```
 
 If you need to inspect a study clinical sample file, first run workspace discovery and derive the file path from `result.workspace.curated`:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation oncotree-search \
+cbio-curation oncotree-search \
   --clinical-file "<result.workspace.curated>/data_clinical_sample.txt" \
   --json
 ```

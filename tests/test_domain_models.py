@@ -11,10 +11,6 @@ from cbio_curation_assistant.workflows.curation_report.models import (
     CurationReportInputs,
     PaperSource,
 )
-from cbio_curation_assistant.workflows.mutation_annotation import (
-    GenomeNexusAttemptArtifacts,
-    GenomeNexusResult,
-)
 
 
 class PublicationMetadataTest(unittest.TestCase):
@@ -78,25 +74,6 @@ class WorkflowModelTest(unittest.TestCase):
 
         self.assertEqual(response.result, resolved)
         self.assertEqual(response.to_dict()["result"]["pmid"], "123")
-
-    def test_genome_nexus_candidate_cannot_claim_promoted_outputs(self) -> None:
-        attempt = GenomeNexusAttemptArtifacts(Path("/study/validation/attempt"))
-        with self.assertRaisesRegex(ValueError, "cannot also contain promoted"):
-            GenomeNexusResult(
-                genome_build="GRCh37",
-                docker_image="image",
-                workspace=Path("/study/curated"),
-                input_file=Path("/study/curated/minimal_mutations.maf"),
-                input_records=1,
-                output_records=1,
-                successful_annotations=1,
-                failed_annotations=0,
-                annotation_status_counts={"SUCCESS": 1},
-                record_count_mismatch=False,
-                output_file=Path("/study/curated/data_mutations.txt"),
-                attempt=attempt,
-            )
-
 
 if __name__ == "__main__":
     unittest.main()

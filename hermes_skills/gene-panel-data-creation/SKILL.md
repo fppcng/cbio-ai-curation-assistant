@@ -3,7 +3,7 @@ name: gene-panel-data-creation
 description: Create cBioPortal gene panel matrix files and source-supported gene panel assignments from local study artifacts.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # Gene Panel Data Creation
@@ -31,7 +31,7 @@ Read:
 ## Workflow
 1. Run workspace discovery for the requested study and parse the JSON response:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 2. Use only paths returned by the workspace command.

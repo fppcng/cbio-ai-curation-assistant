@@ -51,16 +51,14 @@ class CliDispatchTest(unittest.TestCase):
             code = cli.main(
                 [
                     "genome-nexus",
-                    "--study-id",
                     "pmc123",
-                    "--genome-build",
                     "GRCh37",
                 ]
             )
 
         self.assertEqual(code, 7)
         annotation.assert_called_once_with(
-            ["--study-id", "pmc123", "--genome-build", "GRCh37"]
+            ["pmc123", "GRCh37"]
         )
 
     def test_validate_command_uses_dedicated_dispatch(self) -> None:

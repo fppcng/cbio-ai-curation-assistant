@@ -3,7 +3,7 @@ name: curator-cbioportal-dataset-generation
 description: Generate and validate a complete cBioPortal study dataset from study publications and supplementary files. Use this skill when the user asks to generate a complete cBioPortal dataset.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # When to use
@@ -36,7 +36,7 @@ Use when the user asks for a complete cBioPortal dataset starting from a study i
 ## Workflow
 1. Run workspace discovery for the requested study and parse the JSON response:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 - If workspace discovery fails because the study manifest does not exist, do not infer or create workspace paths manually.
@@ -58,9 +58,9 @@ uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describ
   - Use delegated skills when they exist for the file type.
   - Otherwise follow `cBioPortal_Data_Curation_SOP` and `cBioPortal_File_Formats` directly.
 12. Save all generated cBioPortal data and metadata files under `result.workspace.curated`.
-13. Validate the generated dataset through the package CLI and the project selected by `CBIO_CURATION_ASSISTANT_HOME`:
+13. Validate the generated dataset through the installed package CLI:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation validate-study \
+cbio-curation validate-study \
   --study-id "<study_id>"
 ```
   - The command runs the bundled validator in its locked, isolated environment.

@@ -3,7 +3,7 @@ name: curator-structural-variant-files-creation
 description: Create `data_sv.txt` and `meta_sv.txt` structural variant files for a cBioPortal study from local study artifacts that contain real per-sample structural variant or fusion calls.
 required_environment_variables:
   - name: CBIO_CURATION_ASSISTANT_HOME
-    prompt: Absolute path to the cBioPortal AI Curation Assistant installation directory
+    prompt: Absolute path to the cBioPortal AI Curation Assistant workspace root
 ---
 
 # Structural Variant File Creation
@@ -34,7 +34,7 @@ When a source file is an Excel workbook, inspect any cell comments, notes, or an
 ## Workflow
 1. Run workspace discovery for the requested study and parse the JSON response:
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation workspace describe \
+cbio-curation workspace describe \
   --study-id <study_id>
 ```
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.

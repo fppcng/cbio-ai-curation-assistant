@@ -1,0 +1,68 @@
+name: cbio-ai-curation-assistant
+
+services:
+  hermes:
+    build:
+      context: .
+      args:
+        HERMES_VERSION: ${HERMES_VERSION:-v2026.7.7.2}
+    image: ${CBIO_CURATION_IMAGE:-cbio-ai-curation-assistant:latest}
+
+    stdin_open: true
+    tty: true
+
+    env_file:
+      - path: .env
+        required: false
+
+    environment:
+      CBIO_CURATION_ASSISTANT_HOME: /opt
+
+      HERMES_WRITE_SAFE_ROOT: "/opt/data:/opt/studies"
+
+      GENOME_NEXUS_HTTP_TIMEOUT_SECONDS: ${GENOME_NEXUS_HTTP_TIMEOUT_SECONDS:-630}
+      GENOME_NEXUS_HTTP_URL: ${GENOME_NEXUS_HTTP_URL:-http://genome-nexus:8000}
+
+      HERMES_UID: "${CBIO_HOST_UID:-1000}"
+      HERMES_GID: "${CBIO_HOST_GID:-1000}"
+
+    volumes:
+      - hermes-data:/opt/data
+      - ${CBIO_STUDIES_DIR:-./studies}:/opt/studies
+
+    depends_on:
+      genome-nexus:
+        condition: service_healthy
+
+    # Run Hermes Gateway as the persistent container process.
+    # This keeps configured messaging integrations (e.g. Slack) online.
+    command: ["gateway", "run"]
+
+  genome-nexus:
+    build:
+      context: ./services/genome_nexus
+
+    user: "${CBIO_HOST_UID:-1000}:${CBIO_HOST_GID:-1000}"
+
+    environment:
+      GENOME_NEXUS_TIMEOUT_SECONDS: ${GENOME_NEXUS_TIMEOUT_SECONDS:-600}
+      STUDIES_ROOT: /opt/studies
+
+    volumes:
+      - ${CBIO_STUDIES_DIR:-./studies}:/opt/studies
+
+    healthcheck:
+      test:
+        - CMD
+        - /opt/http-wrapper-venv/bin/python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://localhost:8000/health', timeout=2).read()
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  hermes-data:

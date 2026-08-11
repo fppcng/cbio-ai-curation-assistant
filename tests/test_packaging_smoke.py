@@ -84,7 +84,6 @@ class InstalledWheelSmokeTest(unittest.TestCase):
                 "cbio_curation_assistant/cbioportal/clinical_mapping/validation.py",
                 "cbio_curation_assistant/cbioportal/specification_sources.py",
                 "cbio_curation_assistant/cbioportal/specs.py",
-                "cbio_curation_assistant/integrations/genome_nexus.py",
                 "cbio_curation_assistant/integrations/pmc/__init__.py",
                 "cbio_curation_assistant/integrations/pmc/archives.py",
                 "cbio_curation_assistant/integrations/pmc/client.py",

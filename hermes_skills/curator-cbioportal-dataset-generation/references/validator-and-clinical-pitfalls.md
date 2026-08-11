@@ -5,7 +5,7 @@
 Run the validator only through the stable package CLI:
 
 ```bash
-uv run --project "$CBIO_CURATION_ASSISTANT_HOME" cbio-curation validate-study \
+cbio-curation validate-study \
   --study-id "<study_id>"
 ```
 
