@@ -4,8 +4,8 @@
     "minor_version": 1
   },
   "display_information": {
-    "name": "Hermes-deploy-test",
-    "description": "Your Hermes agent on Slack",
+    "name": "cbio-ai-curation-assistant",
+    "description": "AI-assisted cBioPortal study curation agent powered by Hermes",
     "background_color": "#1a1a2e"
   },
   "features": {
@@ -15,7 +15,7 @@
       "messages_tab_read_only_enabled": false
     },
     "bot_user": {
-      "display_name": "Hermes",
+      "display_name": "cBioPortal AI Curator",
       "always_online": true
     },
     "slash_commands": [
@@ -352,7 +352,7 @@
       }
     ],
     "assistant_view": {
-      "assistant_description": "Chat with Hermes in threads and DMs."
+      "assistant_description": "Curate cBioPortal studies with AI assistance on Slack."
     }
   },
   "oauth_config": {
