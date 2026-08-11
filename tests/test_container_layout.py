@@ -23,8 +23,36 @@ class ContainerLayoutTest(unittest.TestCase):
         self.assertIn("CBIO_CURATION_ASSISTANT_HOME: /opt", compose)
         self.assertIn('HERMES_UID: "${CBIO_HOST_UID:-1000}"', compose)
         self.assertIn('HERMES_GID: "${CBIO_HOST_GID:-1000}"', compose)
-        self.assertEqual(compose.count(":/opt/studies"), 2)
+        self.assertEqual(
+            compose.count("${CBIO_STUDIES_DIR:-./studies}:/opt/studies"),
+            2,
+        )
         self.assertNotIn("/opt/data/workspace/studies", compose)
+
+    def test_hermes_bootstrap_reconciles_non_secret_model_configuration(self) -> None:
+        bootstrap = (REPOSITORY_ROOT / "bootstrap-hermes-config.sh").read_text(
+            encoding="utf-8"
+        )
+        environment_example = (REPOSITORY_ROOT / ".env.example").read_text(
+            encoding="utf-8"
+        )
+
+        expected_settings = {
+            "model.provider": "HERMES_LLM_PROVIDER",
+            "model.default": "HERMES_LLM_MODEL",
+            "model.base_url": "HERMES_LLM_BASE_URL",
+            "model.api_mode": "HERMES_LLM_API_MODE",
+        }
+        for key, environment_variable in expected_settings.items():
+            with self.subTest(key=key):
+                self.assertIn(
+                    f'set_model_config {key} "${environment_variable}"',
+                    bootstrap,
+                )
+
+        self.assertNotIn("model.api_key", bootstrap)
+        self.assertNotIn("HERMES_LLM_KEY", bootstrap)
+        self.assertIn("HERMES_LLM_KEY=\n", environment_example)
 
     def test_hermes_skills_use_installed_cli(self) -> None:
         skill_files = tuple((REPOSITORY_ROOT / "hermes_skills").rglob("*.md"))
