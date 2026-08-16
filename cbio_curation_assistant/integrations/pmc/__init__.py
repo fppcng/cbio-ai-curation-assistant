@@ -25,10 +25,12 @@ from cbio_curation_assistant.integrations.pmc.downloads import (
     download_file,
     download_oa_package_files,
     download_pmc_supplements,
+    validate_local_supplement,
     validate_downloaded_content,
 )
 from cbio_curation_assistant.integrations.pmc.discovery import (
     discover_article_pdf_url,
+    discover_supplement_candidates,
     discover_supplement_urls,
     discover_supplement_urls_from_html,
     discover_supplement_urls_from_xml,
@@ -43,6 +45,9 @@ from cbio_curation_assistant.integrations.pmc.models import (
     PMCErrorClassification,
     PMCRequestError,
     ResolvedStudyIdentifier,
+    SupplementCandidate,
+    SupplementDownloadResult,
+    SupplementOutcome,
     format_pmc_error,
 )
 
@@ -59,12 +64,16 @@ __all__ = [
     "PMC_REQUEST_RETRY_ATTEMPTS",
     "PMC_REQUEST_RETRY_BASE_DELAY_SECONDS",
     "ResolvedStudyIdentifier",
+    "SupplementCandidate",
+    "SupplementDownloadResult",
+    "SupplementOutcome",
     "classify_pmc_error",
     "detect_pubmed_identifier_type",
     "download_file",
     "download_oa_package_files",
     "download_pmc_supplements",
     "discover_article_pdf_url",
+    "discover_supplement_candidates",
     "discover_supplement_urls",
     "discover_supplement_urls_from_html",
     "discover_supplement_urls_from_xml",
@@ -80,4 +89,5 @@ __all__ = [
     "resolve_study_identifier_to_pmcid",
     "run_with_pmc_retry",
     "validate_downloaded_content",
+    "validate_local_supplement",
 ]

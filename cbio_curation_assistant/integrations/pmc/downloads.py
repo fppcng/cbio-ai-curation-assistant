@@ -5,8 +5,11 @@ from __future__ import annotations
 import http.cookiejar
 import os
 import re
+import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Mapping
 from urllib.error import HTTPError
 from urllib.parse import unquote, urlparse
 from urllib.request import HTTPCookieProcessor, Request, build_opener
@@ -27,13 +30,15 @@ from cbio_curation_assistant.integrations.pmc.client import (
     lookup_oa_package_url,
 )
 from cbio_curation_assistant.integrations.pmc.discovery import (
-    discover_supplement_urls,
+    discover_supplement_candidates,
 )
 from cbio_curation_assistant.integrations.pmc.identifiers import (
     normalize_pmcid,
 )
 from cbio_curation_assistant.integrations.pmc.models import (
-    DownloadedSupplement,
+    SupplementCandidate,
+    SupplementDownloadResult,
+    SupplementOutcome,
 )
 from cbio_curation_assistant.integrations.pmc.proof_of_work import (
     parse_proof_of_work_challenge,
@@ -48,6 +53,13 @@ from cbio_curation_assistant.supplements.formats import (
 
 PMC_DOWNLOAD_RETRY_ATTEMPTS = 3
 PMC_DOWNLOAD_RETRY_BASE_DELAY_SECONDS = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class _FileDownloadAttempt:
+    path: Path | None
+    attempts: int
+    error: Exception | None = None
 
 
 def filename_extension(name: str) -> str:
@@ -153,6 +165,38 @@ def filename_from_response(
     )
 
 
+def _write_downloaded_content(
+    output_dir: Path,
+    filename: str,
+    index: int,
+    content: bytes,
+) -> Path:
+    """Write one validated payload without exposing a partial destination."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / filename
+    if path.exists():
+        stem = path.stem
+        suffix = path.suffix
+        path = output_dir / f"{stem}_{index}{suffix}"
+
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=output_dir,
+        prefix=f".{path.name}.",
+        suffix=".part",
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    except Exception:
+        temporary_path.unlink(missing_ok=True)
+        raise
+    return path
+
+
 def download_with_proof_of_work(
     url: str,
     output_dir: Path,
@@ -206,13 +250,7 @@ def download_with_proof_of_work(
 
     validate_downloaded_content(filename, content_type, content)
 
-    path = output_dir / filename
-    if path.exists():
-        stem = path.stem
-        suffix = path.suffix
-        path = output_dir / f"{stem}_{index}{suffix}"
-    path.write_bytes(content)
-    return path
+    return _write_downloaded_content(output_dir, filename, index, content)
 
 
 def is_pmc_download_host(url: str) -> bool:
@@ -264,34 +302,47 @@ def download_file_once(
         response.content,
     )
 
-    path = output_dir / filename
-    if path.exists():
-        stem = path.stem
-        suffix = path.suffix
-        path = output_dir / f"{stem}_{index}{suffix}"
-    path.write_bytes(response.content)
-    return path
+    return _write_downloaded_content(
+        output_dir,
+        filename,
+        index,
+        response.content,
+    )
+
+
+def _attempt_download_file(
+    url: str,
+    output_dir: Path,
+    index: int,
+) -> _FileDownloadAttempt:
+    attempts = PMC_DOWNLOAD_RETRY_ATTEMPTS if is_pmc_download_host(url) else 1
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return _FileDownloadAttempt(
+                path=download_file_once(url, output_dir, index),
+                attempts=attempt,
+            )
+        except Exception as exc:
+            last_error = exc
+            if attempt >= attempts or not is_retryable_pmc_download_error(exc):
+                return _FileDownloadAttempt(
+                    path=None,
+                    attempts=attempt,
+                    error=exc,
+                )
+            time.sleep(PMC_DOWNLOAD_RETRY_BASE_DELAY_SECONDS * attempt)
+
+    assert last_error is not None
+    return _FileDownloadAttempt(path=None, attempts=attempts, error=last_error)
 
 
 def download_file(url: str, output_dir: Path, index: int) -> Path:
-    if not is_pmc_download_host(url):
-        return download_file_once(url, output_dir, index)
-
-    last_exc: Exception | None = None
-    for attempt in range(1, PMC_DOWNLOAD_RETRY_ATTEMPTS + 1):
-        try:
-            return download_file_once(url, output_dir, index)
-        except Exception as exc:
-            last_exc = exc
-            if (
-                attempt >= PMC_DOWNLOAD_RETRY_ATTEMPTS
-                or not is_retryable_pmc_download_error(exc)
-            ):
-                raise
-            time.sleep(PMC_DOWNLOAD_RETRY_BASE_DELAY_SECONDS * attempt)
-
-    assert last_exc is not None
-    raise last_exc
+    result = _attempt_download_file(url, output_dir, index)
+    if result.path is not None:
+        return result.path
+    assert result.error is not None
+    raise result.error
 
 
 def download_oa_package_files(
@@ -311,16 +362,74 @@ def download_oa_package_files(
     ]
 
 
+def validate_local_supplement(path: Path) -> bool:
+    """Return whether a local supported supplement is safe to reuse."""
+    if not path.is_file() or not is_supported_file(path):
+        return False
+    try:
+        with path.open("rb") as handle:
+            prefix = handle.read(4096)
+        validate_downloaded_content(path.name, "", prefix)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _valid_local_supplements(output_dir: Path) -> list[Path]:
+    if not output_dir.exists():
+        return []
+    return sorted(
+        path.resolve()
+        for path in output_dir.rglob("*")
+        if validate_local_supplement(path)
+    )
+
+
+def _match_local_candidate(
+    candidate: SupplementCandidate,
+    local_paths: list[Path],
+    used_paths: set[Path],
+    known_paths: Mapping[str, str | Path],
+) -> Path | None:
+    known = known_paths.get(candidate.source_url)
+    if known is not None:
+        known_path = Path(known).resolve()
+        if known_path not in used_paths and validate_local_supplement(known_path):
+            return known_path
+
+    expected = candidate.expected_filename.lower()
+    for path in local_paths:
+        if path not in used_paths and path.name.lower() == expected:
+            return path
+    return None
+
+
+def _paths_from_download(path: Path, output_dir: Path) -> list[Path]:
+    if is_archive(path):
+        return [
+            candidate.resolve()
+            for candidate in extract_supported_files(path, output_dir)
+            if validate_local_supplement(candidate)
+        ]
+    if validate_local_supplement(path):
+        return [path.resolve()]
+    return []
+
+
 def download_pmc_supplements(
     identifier: str,
     identifier_type: str,
     output_dir: str,
-) -> tuple[str, list[DownloadedSupplement]]:
+    *,
+    xml_text: str | None = None,
+    article_html: str | None = None,
+    known_paths: Mapping[str, str | Path] | None = None,
+) -> SupplementDownloadResult:
     """
     Download PMC supplementary files.
 
-    Returns (pmcid, downloaded_files). The returned file list contains only
-    formats supported by the downstream curation parser.
+    Partial failures are returned as per-candidate outcomes instead of being
+    discarded when another candidate succeeds.
     """
     from cbio_curation_assistant.integrations.pmc.client import pmid_to_pmcid
 
@@ -334,83 +443,140 @@ def download_pmc_supplements(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    downloaded_paths: list[tuple[Path, str]] = []
-    download_errors: list[str] = []
+    diagnostics: list[str] = []
+    xml_available = xml_text is not None
+    html_available = article_html is not None
 
-    try:
-        for path in download_oa_package_files(pmcid, out_dir):
-            downloaded_paths.append((path, "PMC OA package"))
-    except Exception as exc:
-        download_errors.append(f"PMC OA package: {exc}")
+    if xml_text is None:
+        try:
+            xml_text = fetch_pmc_xml(pmcid)
+            xml_available = True
+        except Exception as exc:
+            diagnostics.append(f"PMC XML discovery failed: {exc}")
+            xml_text = ""
 
-    xml_text = ""
-    article_html = ""
+    if article_html is None:
+        try:
+            article_html = fetch_pmc_article_html(pmcid)
+            html_available = True
+        except Exception as exc:
+            diagnostics.append(f"PMC HTML discovery failed: {exc}")
+            article_html = ""
 
-    try:
-        xml_text = fetch_pmc_xml(pmcid)
-    except Exception as exc:
-        download_errors.append(f"PMC XML: {exc}")
-
-    try:
-        article_html = fetch_pmc_article_html(pmcid)
-    except Exception as exc:
-        download_errors.append(f"PMC article HTML: {exc}")
-
-    urls = discover_supplement_urls(
+    candidates = discover_supplement_candidates(
         pmcid,
         xml_text=xml_text or None,
         article_html=article_html or None,
     )
+    known = known_paths or {}
+    local_paths = _valid_local_supplements(out_dir)
+    used_paths: set[Path] = set()
+    outcomes_by_url: dict[str, SupplementOutcome] = {}
 
-    for index, url in enumerate(urls, start=1):
+    for candidate in candidates:
+        matched = _match_local_candidate(candidate, local_paths, used_paths, known)
+        if matched is None:
+            continue
+        used_paths.add(matched)
+        outcomes_by_url[candidate.source_url] = SupplementOutcome(
+            candidate=candidate,
+            status="reused",
+            paths=(str(matched),),
+        )
+
+    missing_candidates = [
+        candidate
+        for candidate in candidates
+        if candidate.source_url not in outcomes_by_url
+    ]
+    oa_paths: list[Path] = []
+    oa_error: Exception | None = None
+    if missing_candidates or (not candidates and not local_paths):
         try:
-            path = download_file(url, out_dir, index)
+            oa_paths = [
+                path.resolve()
+                for path in download_oa_package_files(pmcid, out_dir)
+                if validate_local_supplement(path)
+            ]
         except Exception as exc:
-            download_errors.append(f"{url}: {exc}")
+            oa_error = exc
+
+    if oa_paths:
+        local_paths = _valid_local_supplements(out_dir)
+        oa_path_set = set(oa_paths)
+        for candidate in missing_candidates:
+            matched = _match_local_candidate(candidate, local_paths, used_paths, known)
+            if matched is None:
+                continue
+            used_paths.add(matched)
+            outcomes_by_url[candidate.source_url] = SupplementOutcome(
+                candidate=candidate,
+                status="downloaded" if matched in oa_path_set else "reused",
+                paths=(str(matched),),
+                attempts=1 if matched in oa_path_set else 0,
+            )
+
+    for index, candidate in enumerate(candidates, start=1):
+        if candidate.source_url in outcomes_by_url:
+            continue
+        attempt = _attempt_download_file(candidate.source_url, out_dir, index)
+        if attempt.path is None:
+            assert attempt.error is not None
+            classification = classify_pmc_error(attempt.error)
+            outcomes_by_url[candidate.source_url] = SupplementOutcome(
+                candidate=candidate,
+                status="failed",
+                attempts=attempt.attempts,
+                error_category=classification.category,
+                error_detail=str(attempt.error),
+            )
             continue
 
-        if is_archive(path):
-            paths_to_add = extract_supported_files(path, out_dir)
-        elif is_supported_file(path):
-            paths_to_add = [path]
-        else:
-            paths_to_add = []
-
-        for candidate in paths_to_add:
-            downloaded_paths.append((candidate, url))
-
-    seen: set[tuple[str, int]] = set()
-    downloaded: list[DownloadedSupplement] = []
-    for path, source_url in downloaded_paths:
-        try:
-            signature = (path.name.lower(), path.stat().st_size)
-        except OSError:
+        paths = _paths_from_download(attempt.path, out_dir)
+        if not paths:
+            outcomes_by_url[candidate.source_url] = SupplementOutcome(
+                candidate=candidate,
+                status="unsupported",
+                attempts=attempt.attempts,
+                error_category="unsupported_payload",
+                error_detail="Downloaded payload contained no supported files.",
+            )
             continue
-        if signature in seen:
+        used_paths.update(paths)
+        outcomes_by_url[candidate.source_url] = SupplementOutcome(
+            candidate=candidate,
+            status="downloaded",
+            paths=tuple(str(path) for path in paths),
+            attempts=attempt.attempts,
+        )
+
+    outcomes = [outcomes_by_url[candidate.source_url] for candidate in candidates]
+    for path in oa_paths:
+        if path in used_paths:
             continue
-        seen.add(signature)
-        downloaded.append(
-            DownloadedSupplement(
-                path=str(path),
-                filename=path.name,
-                source_url=source_url,
+        candidate = SupplementCandidate(
+            source_url="PMC OA package",
+            expected_filename=path.name,
+            discovered_from=("oa_package",),
+        )
+        outcomes.append(
+            SupplementOutcome(
+                candidate=candidate,
+                status="downloaded",
+                paths=(str(path),),
+                attempts=1,
             )
         )
 
-    if not downloaded:
-        detail = ""
-        if download_errors:
-            detail = (
-                " Download attempts failed; first error: "
-                + download_errors[0]
-            )
-        raise ValueError(
-            f"No supported supplementary files could be downloaded for {pmcid}. "
-            "Supported formats are .xlsx, .csv, .tsv, .txt, .maf, .docx, and .pdf."
-            f"{detail}"
-        )
+    if oa_error is not None and any(not outcome.present for outcome in outcomes):
+        diagnostics.append(f"PMC OA package failed: {oa_error}")
 
-    return pmcid, downloaded
+    return SupplementDownloadResult(
+        pmcid=pmcid,
+        discovery_complete=xml_available or html_available,
+        outcomes=tuple(outcomes),
+        diagnostics=tuple(diagnostics),
+    )
 
 
 __all__ = [
@@ -419,5 +585,6 @@ __all__ = [
     "download_file",
     "download_oa_package_files",
     "download_pmc_supplements",
+    "validate_local_supplement",
     "validate_downloaded_content",
 ]

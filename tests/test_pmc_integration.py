@@ -415,7 +415,10 @@ class PmcDownloadSafetyTest(unittest.TestCase):
           <supplementary-material xlink:href="supp/table.xlsx" />
         </article>
         """
-        html = '<a href="supp/table.xlsx">Supplementary table</a>'
+        html = (
+            '<a data-ga-action="click_feat_suppl" href="supp/table.xlsx">'
+            "Supplementary table</a>"
+        )
 
         urls = public_pmc.discover_supplement_urls(
             "PMC123",
@@ -428,7 +431,15 @@ class PmcDownloadSafetyTest(unittest.TestCase):
             ["https://pmc.ncbi.nlm.nih.gov/articles/PMC123/supp/table.xlsx"],
         )
 
-    def test_download_reports_failure_when_no_supported_files_are_found(self) -> None:
+        candidates = public_pmc.discover_supplement_candidates(
+            "PMC123",
+            xml_text=xml,
+            article_html=html,
+        )
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0].discovered_from, ("xml", "html"))
+
+    def test_download_reports_complete_empty_result_when_no_supplements_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             with (
                 patch.object(
@@ -447,12 +458,16 @@ class PmcDownloadSafetyTest(unittest.TestCase):
                     return_value="<html />",
                 ),
             ):
-                with self.assertRaisesRegex(ValueError, "No supported supplementary"):
-                    public_pmc.download_pmc_supplements(
-                        "PMC123",
-                        "PMCID",
-                        tmp_dir,
-                    )
+                result = public_pmc.download_pmc_supplements(
+                    "PMC123",
+                    "PMCID",
+                    tmp_dir,
+                )
+
+        self.assertTrue(result.discovery_complete)
+        self.assertTrue(result.complete)
+        self.assertEqual(result.expected_count, 0)
+        self.assertEqual(result.outcomes, ())
 
     def test_download_returns_successful_files_when_other_urls_fail(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -476,27 +491,169 @@ class PmcDownloadSafetyTest(unittest.TestCase):
                 ),
                 patch.object(
                     pmc_downloads,
-                    "discover_supplement_urls",
+                    "discover_supplement_candidates",
                     return_value=[
-                        "https://example.org/good.csv",
-                        "https://example.org/bad.csv",
+                        public_pmc.SupplementCandidate(
+                            source_url="https://example.org/good.csv",
+                            expected_filename="good.csv",
+                            discovered_from=("xml",),
+                        ),
+                        public_pmc.SupplementCandidate(
+                            source_url="https://example.org/bad.csv",
+                            expected_filename="bad.csv",
+                            discovered_from=("xml",),
+                        ),
                     ],
                 ),
                 patch.object(
                     pmc_downloads,
-                    "download_file",
+                    "download_file_once",
                     side_effect=[downloaded_path, ValueError("download failed")],
                 ),
             ):
-                pmcid, downloaded = public_pmc.download_pmc_supplements(
+                result = public_pmc.download_pmc_supplements(
                     "PMC123",
                     "PMCID",
                     tmp_dir,
                 )
 
-        self.assertEqual(pmcid, "PMC123")
-        self.assertEqual(len(downloaded), 1)
-        self.assertEqual(downloaded[0].filename, "table.csv")
+        self.assertEqual(result.pmcid, "PMC123")
+        self.assertFalse(result.complete)
+        self.assertEqual(result.present_count, 1)
+        self.assertEqual(result.missing_count, 1)
+        self.assertEqual(result.outcomes[0].status, "downloaded")
+        self.assertEqual(result.outcomes[1].status, "failed")
+        self.assertEqual(result.outcomes[1].error_category, "invalid_response")
+
+    def test_second_download_reuses_present_files_and_retries_only_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            first = root / "one.docx"
+            second = root / "two.docx"
+            first.write_bytes(b"PK\x03\x04one")
+            second.write_bytes(b"PK\x03\x04two")
+            candidates = [
+                public_pmc.SupplementCandidate(
+                    source_url=f"https://example.org/{name}",
+                    expected_filename=name,
+                    discovered_from=("xml",),
+                )
+                for name in ("one.docx", "two.docx", "three.xlsx")
+            ]
+
+            def download_missing(url: str, output_dir: Path, index: int) -> Path:
+                path = output_dir / "three.xlsx"
+                path.write_bytes(b"PK\x03\x04three")
+                return path
+
+            with (
+                patch.object(
+                    pmc_downloads,
+                    "discover_supplement_candidates",
+                    return_value=candidates,
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "download_oa_package_files",
+                    return_value=[],
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "download_file_once",
+                    side_effect=download_missing,
+                ) as download_once,
+            ):
+                result = public_pmc.download_pmc_supplements(
+                    "PMC123",
+                    "PMCID",
+                    tmp_dir,
+                    xml_text="<article />",
+                    article_html="",
+                )
+
+        self.assertTrue(result.complete)
+        self.assertEqual(
+            [outcome.status for outcome in result.outcomes],
+            ["reused", "reused", "downloaded"],
+        )
+        download_once.assert_called_once()
+
+    def test_invalid_local_file_does_not_prevent_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            corrupt = root / "table.xlsx"
+            corrupt.write_bytes(b"not a zip document")
+            candidate = public_pmc.SupplementCandidate(
+                source_url="https://example.org/table.xlsx",
+                expected_filename="table.xlsx",
+                discovered_from=("xml",),
+            )
+            replacement = root / "table_replacement.xlsx"
+            replacement.write_bytes(b"PK\x03\x04valid")
+            with (
+                patch.object(
+                    pmc_downloads,
+                    "discover_supplement_candidates",
+                    return_value=[candidate],
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "download_oa_package_files",
+                    return_value=[],
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "download_file_once",
+                    return_value=replacement,
+                ) as download_once,
+            ):
+                result = public_pmc.download_pmc_supplements(
+                    "PMC123",
+                    "PMCID",
+                    tmp_dir,
+                    xml_text="<article />",
+                    article_html="",
+                )
+
+        self.assertTrue(result.complete)
+        self.assertEqual(result.outcomes[0].status, "downloaded")
+        download_once.assert_called_once()
+
+    def test_manifest_source_mapping_reuses_content_disposition_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            renamed = root / "server-assigned.csv"
+            renamed.write_text("sample,value\nS1,1\n", encoding="utf-8")
+            source_url = "https://example.org/original-name.csv"
+            candidate = public_pmc.SupplementCandidate(
+                source_url=source_url,
+                expected_filename="original-name.csv",
+                discovered_from=("xml",),
+            )
+            with (
+                patch.object(
+                    pmc_downloads,
+                    "discover_supplement_candidates",
+                    return_value=[candidate],
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "download_file_once",
+                ) as download_once,
+            ):
+                result = public_pmc.download_pmc_supplements(
+                    "PMC123",
+                    "PMCID",
+                    tmp_dir,
+                    xml_text="<article />",
+                    article_html="",
+                    known_paths={source_url: renamed},
+                )
+
+        self.assertTrue(result.complete)
+        self.assertEqual(result.outcomes[0].status, "reused")
+        self.assertEqual(result.outcomes[0].paths, (str(renamed.resolve()),))
+        download_once.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -51,11 +51,28 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
             def ensure_supplements(
                 pmcid: str,
                 supplementary_dir: Path,
+                xml_text: str,
+                known_paths: dict[str, Path],
                 warnings: list[str],
-            ) -> tuple[list[Path], bool]:
+            ) -> study_download_workflow.SupplementDownloadResult:
                 path = supplementary_dir / "table.csv"
                 path.write_text("sample,value\nS1,1\n", encoding="utf-8")
-                return [path], False
+                return study_download_workflow.SupplementDownloadResult(
+                    pmcid=pmcid,
+                    discovery_complete=True,
+                    outcomes=(
+                        study_download_workflow.SupplementOutcome(
+                            candidate=study_download_workflow.SupplementCandidate(
+                                source_url="https://example.org/table.csv",
+                                expected_filename="table.csv",
+                                discovered_from=("xml",),
+                            ),
+                            status="downloaded",
+                            paths=(str(path),),
+                            attempts=1,
+                        ),
+                    ),
+                )
 
             with (
                 patch.object(
@@ -98,7 +115,61 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertEqual(result.study_id, "pmc123")
         self.assertEqual(len(result.supplementary.files), 1)
+        self.assertTrue(result.supplementary.complete)
+        self.assertEqual(result.supplementary.expected_count, 1)
+        self.assertEqual(persisted["schema_version"], 2)
+        self.assertEqual(
+            persisted["artifact_details"]["supplementary"]["outcomes"][0][
+                "status"
+            ],
+            "downloaded",
+        )
+        self.assertNotIn(
+            "outcomes",
+            result.to_dict()["artifact_details"]["supplementary"],
+        )
         self.assertEqual(persisted, result.to_manifest_dict())
+
+    def test_partial_supplement_result_adds_specific_warning(self) -> None:
+        failure = study_download_workflow.SupplementOutcome(
+            candidate=study_download_workflow.SupplementCandidate(
+                source_url="https://example.org/missing.xlsx",
+                expected_filename="missing.xlsx",
+                discovered_from=("xml",),
+            ),
+            status="failed",
+            attempts=3,
+            error_category="pmc_challenge",
+            error_detail="HTML challenge",
+        )
+        partial = study_download_workflow.SupplementDownloadResult(
+            pmcid="PMC123",
+            discovery_complete=True,
+            outcomes=(failure,),
+        )
+        warnings: list[str] = []
+
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.object(
+                study_download_workflow,
+                "download_pmc_supplements",
+                return_value=partial,
+            ),
+        ):
+            result = study_download_workflow._ensure_supplementary_files(
+                pmcid="PMC123",
+                supplementary_dir=Path(tmp_dir),
+                xml_text="<article />",
+                known_paths={},
+                warnings=warnings,
+            )
+
+        self.assertFalse(result.complete)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("0/1 present", warnings[0])
+        self.assertIn("missing.xlsx", warnings[0])
+        self.assertIn("pmc_challenge after 3 attempts", warnings[0])
 
     def test_main_renders_pmc_errors_as_json(self) -> None:
         error = PMCRequestError(

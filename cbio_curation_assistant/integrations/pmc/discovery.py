@@ -5,12 +5,13 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 from cbio_curation_assistant.integrations.pmc.identifiers import (
     normalize_pmcid,
     pmcid_numeric,
 )
+from cbio_curation_assistant.integrations.pmc.models import SupplementCandidate
 from cbio_curation_assistant.supplements.formats import (
     ARCHIVE_EXTENSIONS,
     SUPPORTED_SUPPLEMENT_EXTENSIONS,
@@ -176,6 +177,55 @@ def discover_supplement_urls(
     return _dedupe_preserve_order(discovered)
 
 
+def discover_supplement_candidates(
+    pmcid: str,
+    *,
+    xml_text: str | None = None,
+    article_html: str | None = None,
+) -> list[SupplementCandidate]:
+    """Discover supported logical supplements while retaining provenance."""
+    ordered_urls: list[str] = []
+    sources_by_url: dict[str, list[str]] = {}
+
+    for source, urls in (
+        (
+            "xml",
+            discover_supplement_urls_from_xml(pmcid, xml_text)
+            if xml_text
+            else [],
+        ),
+        (
+            "html",
+            discover_supplement_urls_from_html(pmcid, article_html)
+            if article_html
+            else [],
+        ),
+    ):
+        for url in urls:
+            filename = unquote(Path(urlparse(url).path).name)
+            if _filename_extension(filename) not in (
+                SUPPORTED_SUPPLEMENT_EXTENSIONS | ARCHIVE_EXTENSIONS
+            ):
+                continue
+            if url not in sources_by_url:
+                ordered_urls.append(url)
+                sources_by_url[url] = []
+            if source not in sources_by_url[url]:
+                sources_by_url[url].append(source)
+
+    return [
+        SupplementCandidate(
+            source_url=url,
+            expected_filename=(
+                unquote(Path(urlparse(url).path).name)
+                or f"supplement_{index}"
+            ),
+            discovered_from=tuple(sources_by_url[url]),
+        )
+        for index, url in enumerate(ordered_urls, start=1)
+    ]
+
+
 def discover_article_pdf_url(
     pmcid: str,
     html_text: str,
@@ -204,6 +254,7 @@ def discover_article_pdf_url(
 __all__ = [
     "discover_article_pdf_url",
     "discover_supplement_urls",
+    "discover_supplement_candidates",
     "discover_supplement_urls_from_html",
     "discover_supplement_urls_from_xml",
 ]

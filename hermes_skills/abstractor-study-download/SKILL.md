@@ -59,9 +59,19 @@ Base the user-facing summary on the deterministic download report printed by the
 - `result.study_id` for the stable downstream handoff.
 - `status` for whether the run succeeded or partially succeeded. Reuse is a successful result, not a separate status.
 - `result.artifact_details.xml`, `result.artifact_details.article_pdf`, and `result.artifact_details.supplementary` for artifact presence, absolute paths, counts, and reuse flags.
+- `result.artifact_details.supplementary.expected_count`, `present_count`,
+  `missing_count`, and `complete` for supplement completeness. Always report
+  present versus expected when supplements were discovered.
+- `result.artifact_details.supplementary.failures` for the names, categories,
+  and attempt counts of missing supplements. Name failed files explicitly.
 - `result.reused` for whether XML, supplementary files, and article PDF were reused.
 - `warnings` for any caveats; if empty, say no warnings were reported.
 - Workspace paths only from `workspace describe`, when path reporting is necessary.
+
+The CLI result is intentionally compact. Full per-candidate source URLs, paths,
+and error details are persisted in `result.download_manifest`. Read that file
+only when the user requests diagnostics or the compact failure summary is not
+enough. Do not enumerate every successful supplement unless the user asks.
 
 ## Important limits
 - Do not claim success for files that are not present on disk.
