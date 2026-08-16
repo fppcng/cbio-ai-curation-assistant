@@ -22,6 +22,8 @@ Use the abstractor report as a guide for locating promising supplementary files,
 When a source file is an Excel workbook, inspect any cell comments, notes, or annotations that are present. Treat them as potentially important evidence for interpreting sheet structure, column meaning, filters, exclusions, and call semantics.
 
 ## Main rules
+
+### Source evidence and study consistency
 - Only create `data_sv.txt` and `meta_sv.txt` from real per-sample structural variant or fusion rows present in local tables, spreadsheets, manifests, or reportable study artifacts.
 - Do not fabricate structural variant rows from narrative mentions, cohort summaries, pathway diagrams, assay descriptions, or gene-level statements without sample-level calls.
 - Do not create empty placeholder files just because structural variants are expected by the study design.
@@ -30,6 +32,22 @@ When a source file is an Excel workbook, inspect any cell comments, notes, or an
 - Populate required and optional columns only from source-supported values. Do not infer breakpoints, exons, transcript IDs, read counts, frame effect, or event class unless the source supports them.
 - Set `SV_Status` only from supported study context or supplementary files. If the source does not support a required status for a row, do not emit that row.
 - If the available evidence is insufficient for a valid structural variant file, report the gap explicitly instead of generating a speculative file.
+
+### Comments and custom fields
+- Local curation policy: `Comments` must be absent or empty in every `data_sv.txt` row.
+- Never serialize source fields, provenance, identifiers, classifications, or key-value pairs into `Comments`.
+- Map source values to standard cBioPortal fields whenever possible.
+- Otherwise emit each meaningful row-level source field as a separate `<NAMESPACE>.<attribute>` column and declare the namespace in `meta_sv.txt`.
+- If a value cannot be mapped safely, report it as unresolved; do not place it in `Comments` and do not silently discard it.
+
+### Source-column coverage and value fidelity
+- Before writing `data_sv.txt`, record a `standard`, `custom`, or justified `excluded` decision for every non-empty source column.
+- Preserve every meaningful source-supported SV value; use a standard field when available and a namespaced custom field otherwise.
+- Do not replace a specific source value, or a value deterministically derivable from source fields, with a generic constant.
+
+### Row identity and deduplication
+- Do not collapse rows solely because their genes and breakpoint coordinates match. Treat differences in orientation, source event identifier, connection type, homology, or read support as meaningful unless the source establishes equivalence.
+- Deduplicate only with a source-supported criterion. Report the criterion and the source identifiers of every retained and removed row.
 
 ## Workflow
 1. Run workspace discovery for the requested study and parse the JSON response:
@@ -66,6 +84,8 @@ cbio-curation workspace describe \
   - Confirm required headers are present.
   - Confirm `Sample_Id` values match the study sample universe.
   - Confirm no row relies on unsupported inferred values for required fields.
+  - Confirm every non-empty source column has a recorded mapping decision and every meaningful value is preserved in its mapped output field.
+  - Reconcile source and output row counts using only documented, source-supported deduplication decisions.
   - Remove or blank obviously invalid pseudo-gene values before writing `Site1_Hugo_Symbol` / `Site2_Hugo_Symbol` (for example numeric placeholders or Excel-mangled non-symbol artifacts) unless you can map them confidently to a real supported gene symbol.
 
 ## Output
@@ -73,6 +93,7 @@ Report these outcomes using paths derived from `result.workspace.curated`:
 - `data_sv.txt` when source-supported structural variant rows were generated
 - `meta_sv.txt` when a structural variant profile was generated
 - whether the study had sufficient evidence for structural variant curation
+- the source-column mapping and any deduplication decisions, including retained and removed source identifiers
 - any omitted rows, unsupported columns, study-level assumptions, and remaining validation risks
 
 ## Important limits
