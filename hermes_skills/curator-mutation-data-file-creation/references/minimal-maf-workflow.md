@@ -1,31 +1,5 @@
 # Minimal MAF Workflow
 
-This note condenses the mutation-data guidance from `curator-cbioportal-dataset-generation/references/cBioPortal_Data_Curation_SOP.md` and the contract enforced by the package command `cbio-curation genome-nexus`.
-
-## Workspace and paths
-
-Run workspace discovery and use `workspace.curated` as the mutation-curation workspace for the study.
-Do not infer this path from repository layout.
-
-Within `workspace.curated`:
-- create `minimal_mutations.maf`
-- run `cbio-curation genome-nexus <study_id> <GRCh37|GRCh38>`
-- expect `data_mutations.txt`, `annotations_errors.txt`, and `genome_nexus.log` to be written back into the same directory
-
-## When this workflow applies
-
-Proceed only when local files contain real per-sample variants with:
-- sample identifiers
-- genomic coordinates
-- reference and alternate alleles
-
-Do not create `data_mutations.txt` from:
-- narrative text
-- gene-level summary tables
-- mutation counts without row-level variants
-- clinical assay flags such as exome availability
-- pathway, drug-response, or association tables
-
 ## Minimal MAF required by Genome Nexus
 
 The Genome Nexus HTTP service requires these columns:
@@ -36,28 +10,33 @@ The Genome Nexus HTTP service requires these columns:
 - `Tumor_Seq_Allele2`
 - `Tumor_Sample_Barcode`
 
-Useful extra columns when directly supported by the source:
-- `Hugo_Symbol`
-- `Variant_Classification`
-- `NCBI_Build`
-
 Rules:
 - Keep one variant per row.
 - Match `Tumor_Sample_Barcode` to the final study sample IDs.
 - Do not put `NA` in `Reference_Allele`.
-- Do not invent protein changes, transcript annotations, dbSNP IDs, or Entrez IDs.
+- Do not invent protein changes, transcript annotations, dbSNP IDs, Entrez IDs, or other mutation annotations.
 - Use an explicit genome build. If it is unknown, stop instead of guessing.
 
-## Genome Nexus step
+## Additional source mutation columns
 
-The package command:
-- validates the canonical `minimal_mutations.maf`
-- sends the annotation request only through `GENOME_NEXUS_HTTP_URL`
-- keeps candidates isolated until record counts and annotation status are checked
-- writes the canonical `data_mutations.txt`
-- emits a machine-readable JSON result with endpoint and remote Genome Nexus version provenance
-- saves `annotations_errors.txt` and `genome_nexus.log`
+The source mutation data may contain mutation-level columns beyond the standard MAF fields required or produced by Genome Nexus.
 
-Hermes must not invoke a local Java or Docker runner.
+Preserve an additional source column when:
+- it contains row-level information associated with the mutation;
+- its values are explicitly provided by the source; and
+- the column is not produced or normalized by Genome Nexus.
 
-Treat `partial_success` as a real warning state. Review both the JSON payload and the generated error report before considering the mutation file usable.
+Rules:
+- Preserve every eligible source column in the final `data_mutations.txt`.
+- Preserve its original column name, per-row values, and association with the corresponding mutation exactly.
+- Do not rename, reinterpret, normalize, or infer values for these source columns.
+- Do not include source versions of fields that Genome Nexus produces or normalizes.
+- Genome Nexus annotations are authoritative for fields that it produces or normalizes.
+- Do not preserve aggregate, sample-level, or study-level information as mutation-row passthrough columns.
+- Do not silently drop clinically or analytically meaningful mutation-level source annotations that satisfy these rules.
+- Before reporting success, verify the eligible source columns and their values in the final `data_mutations.txt`. If any required column or value cannot be preserved or verified, report the problem and do not claim that the mutation file is ready.
+
+## Germline Mutations
+- Preserve source-supported somatic and germline mutation rows. Never silently drop germline rows.
+- Set `Mutation_Status` to `Somatic` or `Germline` only when the source supports that classification
+- Retain matched-normal identifiers, alleles, and read counts when they are available.
