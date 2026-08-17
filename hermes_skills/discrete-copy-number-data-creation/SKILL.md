@@ -17,7 +17,7 @@ Read:
 - Accepted CNA values are `-2`, `-1.5`, `-1`, `0`, `1`, `2`, and `NA`. Use `-1.5` only when supported by the source or required by its calling scheme.
 
 ## Wide format (`DISCRETE`)
-- The header must contain at least one of `Hugo_Symbol` and `Entrez_Gene_Id`; include both when available.
+- The header must contain at least one of `Hugo_Symbol` and `Entrez_Gene_Id`, you must include both when available.
 - Gene identifier columns must precede all sample columns.
 - At least one sample column is required. Sample IDs must match the clinical samples and cannot contain spaces.
 - `Cytoband` is optional.
@@ -25,7 +25,7 @@ Read:
 
 ## Long format (`DISCRETE_LONG`)
 - Required columns: `Sample_Id` and `Value`.
-- At least one of `Hugo_Symbol` and `Entrez_Gene_Id` is required.
+- At least one of `Hugo_Symbol` and `Entrez_Gene_Id` is required, you must include both when available.
 - Optional columns: `cbp_driver`, `cbp_driver_annotation`, `cbp_driver_tiers`, and `cbp_driver_tiers_annotation`.
 - Column order is flexible; blank cells are allowed.
 - A gene-sample combination must occur only once. Conflicting Hugo symbols for the same Entrez gene in one sample are invalid.
