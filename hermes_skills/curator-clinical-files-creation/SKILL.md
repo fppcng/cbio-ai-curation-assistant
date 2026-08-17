@@ -7,14 +7,15 @@ required_environment_variables:
 ---
 
 # Workflow
-1. Run workspace discovery for the requested study and parse the JSON response:
+1. Reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Run workspace discovery only as a fallback when no valid context was supplied or a cached canonical path fails:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
 ```
-2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
+Do not rerun discovery merely because workspace artifacts were created or removed; check their cached canonical paths directly. Use only absolute paths from the supplied or newly discovered workspace context, and do not infer paths from repository layout.
+2. Use the workspace paths from that context throughout this workflow.
 3. Read the documentation in `references/` to understand the required structure and formatting of cBioPortal clinical data files.
-4. Read the preliminary report agent JSON from `result.artifacts.curation_report_agent` when available. Use it as supporting context, not as a substitute for inspecting the source files directly. If it is not present, generate it with the `cbio-preliminary-report-generation` skill, then rerun workspace discovery.
+4. Read the preliminary report agent JSON from the cached `result.artifacts.curation_report_agent` path when available. Use it as supporting context, not as a substitute for inspecting the source files directly. If it is not present, generate it with the `cbio-preliminary-report-generation` skill, then verify the file directly at the same cached path.
 5. Select the supplementary files that may contain clinical data based on:
   - the preliminary report agent JSON;
   - filenames;

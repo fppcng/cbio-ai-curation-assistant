@@ -33,12 +33,12 @@ Such information may support study interpretation, but it must not be converted 
 
 ## Workflow
 
-1. Run workspace discovery for the requested study and parse the JSON response:
+1. Reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Run workspace discovery only as a fallback when no valid context was supplied or a cached canonical path fails:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
 ```
-Use only the absolute paths returned under `result`. The curated study directory is `result.workspace.curated`.
+Do not rerun discovery merely because workspace artifacts were created or removed; check their cached canonical paths directly. Use only absolute paths from the supplied or newly discovered workspace context. The curated study directory is `result.workspace.curated` in that context.
 
 2. Confirm the explicit reference build (`GRCh37` or `GRCh38`) and normalize source sample IDs against the study clinical sample file under `result.workspace.curated` before writing mutation rows.
 
@@ -55,7 +55,7 @@ The command sends the request to the pre-started Genome Nexus HTTP service at `G
 
 6. Apply the mutation sanity checks from `references/mutation-sanity-checks.md` before claiming the file is ready.
 
-7. Create `meta_mutations.txt` in the curated study directory returned by `cbio-curation workspace describe`, alongside `data_mutations.txt`, using the metadata instructions in `references/mutations_data_file_formats.md`. This file is created separately and is not returned by the Genome Nexus command. Verify that it exists before reporting success.
+7. Create `meta_mutations.txt` in the cached curated study directory, alongside `data_mutations.txt`, using the metadata instructions in `references/mutations_data_file_formats.md`. This file is created separately and is not returned by the Genome Nexus command. Verify that it exists before reporting success.
 
 ## Output
 For a successful run, report:
@@ -63,7 +63,7 @@ For a successful run, report:
 - `data_mutations.txt` from `result.output_file` in the Genome Nexus response
 - `annotations_errors.txt` from `result.error_report` in the Genome Nexus response
 - `genome_nexus.log` from `result.log_file` in the Genome Nexus response
-- `meta_mutations.txt` from the curated study directory returned under `result.workspace.curated` by `cbio-curation workspace describe`
+- `meta_mutations.txt` from `result.workspace.curated` in the workspace context
 - any failed or partial Genome Nexus annotations
 - any remaining mutation-specific warnings
 - separate somatic, germline, and unclassified mutation counts

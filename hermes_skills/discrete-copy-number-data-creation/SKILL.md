@@ -53,12 +53,13 @@ Required metadata fields:
 - data_filename
 
 ## Workflow
-1. Run workspace discovery for the requested study and parse the JSON response:
+1. Reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Run workspace discovery only as a fallback when no valid context was supplied or a cached canonical path fails:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
 ```
-2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
+Do not rerun discovery merely because workspace artifacts were created or removed; check their cached canonical paths directly.
+2. Use only absolute paths from the supplied or newly discovered workspace context. Do not infer paths from repository layout.
 3. Read the reference and inspect the source evidence for genes, samples, assay type, and CNA calls.
 4. Choose wide or long format and create the data and metadata files under the curated workspace.
 5. Reconcile sample IDs, gene identifiers, case lists, and any gene-panel assignment.

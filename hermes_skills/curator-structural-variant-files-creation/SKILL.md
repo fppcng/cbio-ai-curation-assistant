@@ -47,16 +47,17 @@ When a source file is an Excel workbook, inspect any cell comments, notes, or an
 - Deduplicate only with a source-supported criterion. Report the criterion and the source identifiers of every retained and removed row.
 
 ## Workflow
-1. Run workspace discovery for the requested study and parse the JSON response:
+1. Reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Run workspace discovery only as a fallback when no valid context was supplied or a cached canonical path fails:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
 ```
-2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
-3. Ensure study source artifacts are available by inspecting `result.workspace.source` and relevant discovery availability fields.
-  - If the required publication or supplementary files are missing, use the `cbio-study-download` skill, then rerun workspace discovery.
-4. Ensure the preliminary report agent JSON is available using `result.artifacts.curation_report_agent` and `result.availability.curation_report_agent`.
-  - If it is missing, use the `cbio-preliminary-report-generation` skill.
+Do not rerun discovery merely because workspace artifacts were created or removed; check their cached canonical paths directly.
+2. Use only absolute paths from the supplied or newly discovered workspace context. Do not infer paths from repository layout.
+3. Ensure study source artifacts are available by inspecting the cached `result.workspace.source` path and the expected artifact paths directly.
+  - If the required publication or supplementary files are missing, use the `cbio-study-download` skill. Keep the existing workspace context unless the study id, assistant home, manifest, or a canonical path changes.
+4. Ensure the preliminary report agent JSON exists at the cached `result.artifacts.curation_report_agent` path.
+  - If it is missing, use the `cbio-preliminary-report-generation` skill, then verify the file directly at the same cached path.
 5. Read the preliminary report agent JSON to identify promising supplementary files.
 6. Read candidate supplementary files directly from the discovered source/supplementary paths to determine whether they contain real per-sample rows that satisfy the minimum evidence requirements. Do not make that decision from the preliminary report alone.
 7. Determine whether the source contains real per-sample rows that satisfy the minimum evidence requirements. If not, do not create the structural variant files; report that the study does not currently support source-grounded SV curation.

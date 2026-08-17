@@ -29,12 +29,13 @@ Read:
 - Reconcile every matrix column with a generated molecular-profile `stable_id`, every row with the clinical sample file, mutation assignments with the `_sequenced` case list, and structural-variant assignments with the `_sv` case list.
 
 ## Workflow
-1. Run workspace discovery for the requested study and parse the JSON response:
+1. Reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Run workspace discovery only as a fallback when no valid context was supplied or a cached canonical path fails:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
 ```
-2. Use only paths returned by the workspace command.
+Do not rerun discovery merely because workspace artifacts were created or removed; check their cached canonical paths directly.
+2. Use only absolute paths from the supplied or newly discovered workspace context.
 3. Review the preliminary report and inspect the underlying source artifacts.
 4. Determine whether a profile-level `gene_panel` property or a gene panel matrix is appropriate.
 5. Reconcile sample identifiers and molecular profile stable identifiers with the other study files.

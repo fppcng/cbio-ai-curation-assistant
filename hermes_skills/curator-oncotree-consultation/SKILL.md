@@ -26,7 +26,9 @@ cbio-curation oncotree-search \
   --json
 ```
 
-If you need to inspect a study clinical sample file, first run workspace discovery and derive the file path from `result.workspace.curated`:
+If you need to inspect a study clinical sample file, reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Derive the clinical file path from the cached `result.workspace.curated` directory.
+
+Run workspace discovery only as a fallback when no valid context was supplied or the cached canonical path fails:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
@@ -35,6 +37,8 @@ cbio-curation oncotree-search \
   --clinical-file "<result.workspace.curated>/data_clinical_sample.txt" \
   --json
 ```
+
+Do not rerun discovery merely because workspace artifacts were created or removed; check their cached canonical paths directly.
 
 ## Mapping workflow
 

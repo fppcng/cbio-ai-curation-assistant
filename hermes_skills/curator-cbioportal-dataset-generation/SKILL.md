@@ -30,25 +30,32 @@ Use when the user asks for a complete cBioPortal dataset starting from a study i
 - Do not fabricate required fields solely to satisfy the cBioPortal schema or validator.
 - Do not claim that the study is complete unless all expected generated files are present, internally consistent, and successfully validated.
 - Preserve assumptions, warnings, inferred decisions, validation errors, and unresolved issues throughout the workflow so they can be reported clearly to the user at the end.
-- Treat file-generation steps as conditional applicability checks, not unconditional output requirements. For each file type, use the available source evidence and the delegated skill to determine whether its minimum requirements are satisfied. Generate only supported files and report omitted or unsupported outputs.
+- Treat file-generation steps as conditional applicability checks, not unconditional output requirements
+- For each file type, use the available source evidence and the delegated skill to determine whether its minimum requirements are satisfied. Generate only supported files and report omitted or unsupported outputs.
 - The order of independent file-generation steps is flexible, but respect actual dependencies between outputs and run final validation only after all supported files have been finalized.
 
+## Workspace context policy
+- Treat workspace discovery as study initialization, not as a prerequisite to repeat before every delegated step.
+- After the first successful workspace discovery, persist a compact `workspace_paths.json` under `result.workspace.reports`. Preserve `schema_version` and `status`, record the current `CBIO_CURATION_ASSISTANT_HOME`, and keep a `result` object containing only `study_id`, `workspace`, `manifests.study`, and canonical paths under `artifacts`. Do not cache `availability`, because artifact existence changes during curation.
+- Pass the absolute path of `workspace_paths.json` together with the `study_id` to every delegated skill. Delegated skills must reuse that context instead of rerunning workspace discovery.
+- Check whether an artifact currently exists at its cached canonical path when needed. Creating or removing an artifact does not by itself invalidate the cached workspace paths.
+- Rerun workspace discovery and replace `workspace_paths.json` only when the cached context is absent or invalid, the requested study or `CBIO_CURATION_ASSISTANT_HOME` changed, the study manifest changed, or a cached canonical path fails.
+
 ## Workflow
-1. Run workspace discovery for the requested study and parse the JSON response:
+1. Establish the requested study workspace and run workspace discovery once:
 ```bash
 cbio-curation workspace describe \
   --study-id <study_id>
 ```
 - If workspace discovery fails because the study manifest does not exist, do not infer or create workspace paths manually.
-- If the available identifier is a PMID or PMCID, use `cbio-study-download`, take the returned `result.study_id`, and rerun
-  workspace discovery with that value.
+- If the available identifier is a PMID or PMCID, use `cbio-study-download`, take the returned `result.study_id`, and run workspace discovery with that value.
 - If no PMID or PMCID is available, report that the workspace cannot be initialized and ask the user for a publication identifier.
-2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
+2. Persist the stable discovery paths as `result.workspace.reports/workspace_paths.json` according to the workspace context policy. Use only those absolute canonical paths; do not infer paths from repository layout.
 3. Read the documentation under `${HERMES_SKILL_DIR}/references` for general understanding of the task.
-4. Ensure study source artifacts are available.
-  - If source artifacts are missing, use the `cbio-study-download` skill, then rerun workspace discovery.
-5. Ensure the preliminary report agent JSON is available.
-  - If it is missing, use the `cbio-preliminary-report-generation` skill, then rerun workspace discovery.
+4. Ensure study source artifacts are available at their cached canonical paths.
+  - If source artifacts are missing, use the `cbio-study-download` skill. Keep the existing workspace context unless the download changes the study id, assistant home, manifest, or a canonical path.
+5. Ensure the preliminary report agent JSON exists at its cached canonical path.
+  - If it is missing, use the `cbio-preliminary-report-generation` skill, then verify the file directly at that path. Do not rerun workspace discovery merely to refresh artifact availability.
 6. Generate clinical files using the `curator-clinical-files-creation` skill.
 7. Generate mutation files using the `curator-mutation-data-file-creation` skill.
 8. Generate structural variant files using the `curator-structural-variant-files-creation` skill.
@@ -77,5 +84,6 @@ cbio-curation validate-study \
 
 ## Output expectations
 - The workflow should produce:
+  - a reusable `workspace_paths.json` under `result.workspace.reports`
   - a cBioPortal dataset under `result.workspace.curated`
   - validator artifacts reported by the `validate-study` command
