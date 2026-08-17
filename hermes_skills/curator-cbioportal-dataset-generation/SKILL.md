@@ -47,8 +47,8 @@ cbio-curation workspace describe \
 3. Read the documentation under `${HERMES_SKILL_DIR}/references` for general understanding of the task.
 4. Ensure study source artifacts are available.
   - If source artifacts are missing, use the `abstractor-study-download` skill, then rerun workspace discovery.
-5. Ensure the abstractor agent report is available.
-  - If it is missing, use the `abstractor-curation-report-generation` skill, then rerun workspace discovery.
+5. Ensure the preliminary report agent JSON is available.
+  - If it is missing, use the `cbio-preliminary-report-generation` skill, then rerun workspace discovery.
 6. Generate clinical files using the `curator-clinical-files-creation` skill.
 7. Generate mutation files using the `curator-mutation-data-file-creation` skill.
 8. Generate structural variant files using the `curator-structural-variant-files-creation` skill.

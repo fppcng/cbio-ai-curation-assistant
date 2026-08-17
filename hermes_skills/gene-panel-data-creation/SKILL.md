@@ -35,7 +35,7 @@ cbio-curation workspace describe \
   --study-id <study_id>
 ```
 2. Use only paths returned by the workspace command.
-3. Review the curation report and inspect the underlying source artifacts.
+3. Review the preliminary report and inspect the underlying source artifacts.
 4. Determine whether a profile-level `gene_panel` property or a gene panel matrix is appropriate.
 5. Reconcile sample identifiers and molecular profile stable identifiers with the other study files.
 6. Create the supported data and meta files under the workspace `curated/` directory, following the required reference.

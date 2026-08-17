@@ -15,9 +15,6 @@ Use this skill when the user asks to generate structural variant or fusion files
 Read:
 - `references/structural_variant_file_formats.md`
 
-## Role of the curation report
-Use the abstractor report as a guide for locating promising supplementary files, but always inspect the underlying supplementary files directly before deciding whether structural variant curation is supported. Do not make that decision from the abstractor report alone.
-
 ## Comments, notes and annotations in source files
 When a source file is an Excel workbook, inspect any cell comments, notes, or annotations that are present. Treat them as potentially important evidence for interpreting sheet structure, column meaning, filters, exclusions, and call semantics.
 
@@ -58,10 +55,10 @@ cbio-curation workspace describe \
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
 3. Ensure study source artifacts are available by inspecting `result.workspace.source` and relevant discovery availability fields.
   - If the required publication or supplementary files are missing, use the `abstractor-study-download` skill, then rerun workspace discovery.
-4. Ensure the study abstractor agent report is available using `result.artifacts.curation_report_agent` and `result.availability.curation_report_agent`.
-  - If it is missing, use the `abstractor-curation-report-generation` skill.
-5. Read the abstractor agent report to identify promising supplementary files.
-6. Read candidate supplementary files directly from the discovered source/supplementary paths to determine whether they contain real per-sample rows that satisfy the minimum evidence requirements. Do not make that decision from the abstractor report alone.
+4. Ensure the preliminary report agent JSON is available using `result.artifacts.curation_report_agent` and `result.availability.curation_report_agent`.
+  - If it is missing, use the `cbio-preliminary-report-generation` skill.
+5. Read the preliminary report agent JSON to identify promising supplementary files.
+6. Read candidate supplementary files directly from the discovered source/supplementary paths to determine whether they contain real per-sample rows that satisfy the minimum evidence requirements. Do not make that decision from the preliminary report alone.
 7. Determine whether the source contains real per-sample rows that satisfy the minimum evidence requirements. If not, do not create the structural variant files; report that the study does not currently support source-grounded SV curation.
 8. Normalize sample identifiers against `data_clinical_sample.txt` under `result.workspace.curated` when that file already exists.
   - Do not silently rewrite sample identifiers to values that cannot be traced back to the source or clinical sample file.

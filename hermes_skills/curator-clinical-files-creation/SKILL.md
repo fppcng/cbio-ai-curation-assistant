@@ -14,13 +14,13 @@ cbio-curation workspace describe \
 ```
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
 3. Read the documentation in `references/` to understand the required structure and formatting of cBioPortal clinical data files.
-4. Read the abstractor agent report from `result.artifacts.curation_report_agent` when available. Use it as supporting context, not as a substitute for inspecting the source files directly. If it is not present, generate it with the `abstractor-curation-report-generation` skill, then rerun workspace discovery.
+4. Read the preliminary report agent JSON from `result.artifacts.curation_report_agent` when available. Use it as supporting context, not as a substitute for inspecting the source files directly. If it is not present, generate it with the `cbio-preliminary-report-generation` skill, then rerun workspace discovery.
 5. Select the supplementary files that may contain clinical data based on:
-  - the abstractor agent report;
+  - the preliminary report agent JSON;
   - filenames;
   - file formats;
   - sheet, table, and column names.
-6. Read the selected supplementary files directly from the discovered source/supplementary paths to determine their actual contents and whether they support generation of the clinical files. Do not decide that a file can or cannot be used based only on the abstractor report, filenames, or sheet names.
+6. Read the selected supplementary files directly from the discovered source/supplementary paths to determine their actual contents and whether they support generation of the clinical files. Do not decide that a file can or cannot be used based only on the preliminary report, filenames, or sheet names.
 7. When the source is an Excel workbook, inspect any cell comments, notes, or annotations that are present. Treat them as potentially important source context for interpreting headers, values, exclusions, or sheet-level meaning.
 8. Follow `references/clinical_dictionary_mapping.md`. In each selected sheet, inspect every non-empty source column and use its header, values, row granularity, annotations, and study context to decide whether it contains patient- or sample-level clinical information. Do not treat every column or every sheet as clinical, but do not omit a potential clinical fact merely because its header is unfamiliar or ambiguous.
 9. Create one batch query for every source column determined to be clinically relevant, plus every required or derived output column. Preserve the original header; an optional `search_query` may clarify its meaning but must not propose a cBioPortal header. Run:
