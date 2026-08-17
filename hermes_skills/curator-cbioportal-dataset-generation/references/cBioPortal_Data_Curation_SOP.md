@@ -31,7 +31,7 @@ The curation process for cBioPortal begins by identifying data resources rich in
 The detailed steps are explained below.
 
 ### Identifying the Data Sources
-For source acquisition, follow the `abstractor-study-download` skill to acquire or reuse canonical publication and supplementary artifacts.
+For source acquisition, follow the `cbio-study-download` skill to acquire or reuse canonical publication and supplementary artifacts.
 
 ### Inclusion Criteria
 Several methods are adopted to streamline the process of identifying data sources. In general, an inclusion criteria sets the foundation for selecting datasets suitable for cBioPortal. These criteria are applied to ensure the quality, relevance, and comprehensiveness of the data made available to users. The outlined criteria cover various aspects, including publication details, sequencing data types, mutation types, and cohort sizes, providing a structured approach to the curation process.

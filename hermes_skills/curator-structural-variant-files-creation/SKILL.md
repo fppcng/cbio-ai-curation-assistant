@@ -54,7 +54,7 @@ cbio-curation workspace describe \
 ```
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
 3. Ensure study source artifacts are available by inspecting `result.workspace.source` and relevant discovery availability fields.
-  - If the required publication or supplementary files are missing, use the `abstractor-study-download` skill, then rerun workspace discovery.
+  - If the required publication or supplementary files are missing, use the `cbio-study-download` skill, then rerun workspace discovery.
 4. Ensure the preliminary report agent JSON is available using `result.artifacts.curation_report_agent` and `result.availability.curation_report_agent`.
   - If it is missing, use the `cbio-preliminary-report-generation` skill.
 5. Read the preliminary report agent JSON to identify promising supplementary files.

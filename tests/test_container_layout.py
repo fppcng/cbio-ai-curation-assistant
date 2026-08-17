@@ -64,12 +64,13 @@ class ContainerLayoutTest(unittest.TestCase):
                 self.assertNotIn("uv run --project", content)
 
         download_skill = (
-            REPOSITORY_ROOT / "hermes_skills/abstractor-study-download/SKILL.md"
+            REPOSITORY_ROOT / "hermes_skills/cbio-study-download/SKILL.md"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "Never assign or override it in a command invocation.", download_skill
+            "`cbio-curation study-download` owns identifier resolution",
+            download_skill,
         )
-        self.assertIn("Do not fall back to another storage root.", download_skill)
+        self.assertIn("Do not use another storage root.", download_skill)
 
 
 if __name__ == "__main__":

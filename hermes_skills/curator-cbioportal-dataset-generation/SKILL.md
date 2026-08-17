@@ -40,13 +40,13 @@ cbio-curation workspace describe \
   --study-id <study_id>
 ```
 - If workspace discovery fails because the study manifest does not exist, do not infer or create workspace paths manually.
-- If the available identifier is a PMID or PMCID, use `abstractor-study-download`, take the returned `result.study_id`, and rerun
+- If the available identifier is a PMID or PMCID, use `cbio-study-download`, take the returned `result.study_id`, and rerun
   workspace discovery with that value.
 - If no PMID or PMCID is available, report that the workspace cannot be initialized and ask the user for a publication identifier.
 2. Use only the absolute paths returned under discovery `result`. Do not infer paths from repository layout.
 3. Read the documentation under `${HERMES_SKILL_DIR}/references` for general understanding of the task.
 4. Ensure study source artifacts are available.
-  - If source artifacts are missing, use the `abstractor-study-download` skill, then rerun workspace discovery.
+  - If source artifacts are missing, use the `cbio-study-download` skill, then rerun workspace discovery.
 5. Ensure the preliminary report agent JSON is available.
   - If it is missing, use the `cbio-preliminary-report-generation` skill, then rerun workspace discovery.
 6. Generate clinical files using the `curator-clinical-files-creation` skill.
