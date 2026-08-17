@@ -1,10 +1,10 @@
 """Shared machine-readable response contract for agent-facing commands.
 
-``success`` means the requested operation completed, including when existing
-artifacts were safely reused. ``partial_success`` means useful artifacts were
-produced but the operation did not fully complete; callers must inspect the
-warnings and must not treat candidates as canonical outputs. ``error`` means
-the operation failed and no successful result may be assumed.
+``success`` means the requested operation completed. ``partial_success`` means
+useful artifacts were produced but the operation did not fully complete;
+callers must inspect the warnings and apply the command-specific semantics to
+decide how the outputs may be used. ``error`` means the operation failed and
+no successful result may be assumed.
 
 After argument parsing, commands use this envelope on stdout. Their exit codes
 are 0 for success, 1 for error, and 3 for partial success. Argument-parser

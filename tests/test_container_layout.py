@@ -70,6 +70,11 @@ class ContainerLayoutTest(unittest.TestCase):
             "`cbio-curation study-download` owns identifier resolution",
             download_skill,
         )
+        self.assertIn(
+            "Invoke `cbio-curation study-download` by default",
+            download_skill,
+        )
+        self.assertIn("states that the download was already done", download_skill)
         self.assertIn("Do not use another storage root.", download_skill)
 
 

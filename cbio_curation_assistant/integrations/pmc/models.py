@@ -6,13 +6,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 
-@dataclass
-class DownloadedSupplement:
-    path: str
-    filename: str
-    source_url: str
-
-
 @dataclass(frozen=True, slots=True)
 class SupplementCandidate:
     """One logical supplementary artifact declared by PMC."""
@@ -29,7 +22,7 @@ class SupplementCandidate:
         }
 
 
-SupplementStatus = Literal["reused", "downloaded", "failed", "unsupported"]
+SupplementStatus = Literal["downloaded", "failed", "unsupported"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +38,7 @@ class SupplementOutcome:
 
     @property
     def present(self) -> bool:
-        return self.status in {"reused", "downloaded"} and bool(self.paths)
+        return self.status == "downloaded" and bool(self.paths)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -60,7 +53,7 @@ class SupplementOutcome:
 
 @dataclass(frozen=True, slots=True)
 class SupplementDownloadResult:
-    """Lossless result of supplement discovery, reuse, and download."""
+    """Lossless result of supplement discovery and fresh download."""
 
     pmcid: str
     discovery_complete: bool
@@ -151,7 +144,6 @@ def format_pmc_error(error: PMCRequestError) -> str:
 
 
 __all__ = [
-    "DownloadedSupplement",
     "format_pmc_error",
     "PMCErrorClassification",
     "PMCRequestError",

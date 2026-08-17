@@ -23,9 +23,12 @@ from cbio_curation_assistant.cbioportal.mutations import (
 from cbio_curation_assistant.integrations.pmc import (
     PMCErrorClassification,
     PMCRequestError,
+    ResolvedStudyIdentifier,
+    SupplementCandidate,
+    SupplementDownloadResult,
+    SupplementOutcome,
 )
 from cbio_curation_assistant.supplements.models import SupplementaryClassification
-from cbio_curation_assistant.workspace.lifecycle import load_workspace
 import cbio_curation_assistant.workflows.curation_report.metadata as report_metadata
 import cbio_curation_assistant.workflows.curation_report.runner as curation_report_workflow
 from cbio_curation_assistant.workflows.curation_report.models import (
@@ -38,31 +41,34 @@ import cbio_curation_assistant.workflows.study_download as study_download_workfl
 
 
 class StudyDownloadWorkflowTest(unittest.TestCase):
-    def test_successful_download_initializes_workspace_and_persists_manifest(
-        self,
-    ) -> None:
+    def test_download_replaces_existing_source_and_persists_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             home = Path(tmp_dir)
+            workspace = study_download_workflow.StudyWorkspace.from_study_id(
+                "pmc123",
+                assistant_home=home,
+            )
+            study_download_workflow.initialize_workspace(workspace)
+            workspace.article_xml_path.write_text("old xml", encoding="utf-8")
+            (workspace.supplementary_dir / "old.csv").write_text(
+                "old,value\nS1,1\n",
+                encoding="utf-8",
+            )
 
-            def ensure_xml(path: Path, pmcid: str) -> tuple[Path, bool]:
-                path.write_text("<article />", encoding="utf-8")
-                return path, False
-
-            def ensure_supplements(
+            def download_supplements(
                 pmcid: str,
                 supplementary_dir: Path,
                 xml_text: str,
-                known_paths: dict[str, Path],
                 warnings: list[str],
-            ) -> study_download_workflow.SupplementDownloadResult:
+            ) -> SupplementDownloadResult:
                 path = supplementary_dir / "table.csv"
                 path.write_text("sample,value\nS1,1\n", encoding="utf-8")
-                return study_download_workflow.SupplementDownloadResult(
+                return SupplementDownloadResult(
                     pmcid=pmcid,
                     discovery_complete=True,
                     outcomes=(
-                        study_download_workflow.SupplementOutcome(
-                            candidate=study_download_workflow.SupplementCandidate(
+                        SupplementOutcome(
+                            candidate=SupplementCandidate(
                                 source_url="https://example.org/table.csv",
                                 expected_filename="table.csv",
                                 discovered_from=("xml",),
@@ -77,8 +83,8 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
             with (
                 patch.object(
                     study_download_workflow,
-                    "_resolve_download_identifier",
-                    return_value=study_download_workflow.ResolvedStudyIdentifier(
+                    "resolve_study_identifier_to_pmcid",
+                    return_value=ResolvedStudyIdentifier(
                         input_identifier="PMC123",
                         identifier_type="PMCID",
                         normalized_identifier="PMC123",
@@ -87,18 +93,18 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
                 ),
                 patch.object(
                     study_download_workflow,
-                    "_ensure_xml",
-                    side_effect=ensure_xml,
+                    "fetch_pmc_xml",
+                    return_value="new xml",
                 ),
                 patch.object(
                     study_download_workflow,
-                    "_ensure_supplementary_files",
-                    side_effect=ensure_supplements,
+                    "_download_supplements",
+                    side_effect=download_supplements,
                 ),
                 patch.object(
                     study_download_workflow,
-                    "_ensure_article_pdf",
-                    return_value=(None, False),
+                    "_download_article_pdf",
+                    return_value=None,
                 ),
             ):
                 result = study_download_workflow.run_study_download(
@@ -107,32 +113,28 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
                     assistant_home=home,
                 )
 
-            workspace = load_workspace("pmc123", assistant_home=home)
             persisted = json.loads(
                 workspace.download_manifest_path.read_text(encoding="utf-8")
             )
 
-        self.assertEqual(result.status, "success")
-        self.assertEqual(result.study_id, "pmc123")
-        self.assertEqual(len(result.supplementary.files), 1)
-        self.assertTrue(result.supplementary.complete)
-        self.assertEqual(result.supplementary.expected_count, 1)
-        self.assertEqual(persisted["schema_version"], 2)
-        self.assertEqual(
-            persisted["artifact_details"]["supplementary"]["outcomes"][0][
-                "status"
-            ],
-            "downloaded",
-        )
-        self.assertNotIn(
-            "outcomes",
-            result.to_dict()["artifact_details"]["supplementary"],
-        )
-        self.assertEqual(persisted, result.to_manifest_dict())
+            self.assertEqual(result.status, "success")
+            self.assertEqual(result.study_id, "pmc123")
+            self.assertEqual(
+                workspace.article_xml_path.read_text(encoding="utf-8"),
+                "new xml",
+            )
+            self.assertFalse((workspace.supplementary_dir / "old.csv").exists())
+            self.assertTrue((workspace.supplementary_dir / "table.csv").is_file())
+            self.assertEqual(persisted["manifest_version"], 4)
+            self.assertEqual(
+                persisted["artifacts"]["supplementary"]["outcomes"][0]["status"],
+                "downloaded",
+            )
+            self.assertEqual(persisted, result.to_manifest_dict())
 
     def test_partial_supplement_result_adds_specific_warning(self) -> None:
-        failure = study_download_workflow.SupplementOutcome(
-            candidate=study_download_workflow.SupplementCandidate(
+        failure = SupplementOutcome(
+            candidate=SupplementCandidate(
                 source_url="https://example.org/missing.xlsx",
                 expected_filename="missing.xlsx",
                 discovered_from=("xml",),
@@ -142,7 +144,7 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
             error_category="pmc_challenge",
             error_detail="HTML challenge",
         )
-        partial = study_download_workflow.SupplementDownloadResult(
+        partial = SupplementDownloadResult(
             pmcid="PMC123",
             discovery_complete=True,
             outcomes=(failure,),
@@ -157,11 +159,10 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
                 return_value=partial,
             ),
         ):
-            result = study_download_workflow._ensure_supplementary_files(
+            result = study_download_workflow._download_supplements(
                 pmcid="PMC123",
-                supplementary_dir=Path(tmp_dir),
+                output_dir=Path(tmp_dir),
                 xml_text="<article />",
-                known_paths={},
                 warnings=warnings,
             )
 
@@ -170,6 +171,111 @@ class StudyDownloadWorkflowTest(unittest.TestCase):
         self.assertIn("0/1 present", warnings[0])
         self.assertIn("missing.xlsx", warnings[0])
         self.assertIn("pmc_challenge after 3 attempts", warnings[0])
+
+    def test_partial_download_still_replaces_previous_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            home = Path(tmp_dir)
+            workspace = study_download_workflow.StudyWorkspace.from_study_id(
+                "pmc123",
+                assistant_home=home,
+            )
+            study_download_workflow.initialize_workspace(workspace)
+            workspace.article_xml_path.write_text("old xml", encoding="utf-8")
+            old_supplement = workspace.supplementary_dir / "old.csv"
+            old_supplement.write_text("old,value\nS1,1\n", encoding="utf-8")
+
+            def partial_supplements(
+                pmcid: str,
+                output_dir: Path,
+                xml_text: str,
+                warnings: list[str],
+            ) -> SupplementDownloadResult:
+                warnings.append("supplement failed")
+                return SupplementDownloadResult(
+                    pmcid=pmcid,
+                    discovery_complete=False,
+                    outcomes=(),
+                )
+
+            with (
+                patch.object(
+                    study_download_workflow,
+                    "resolve_study_identifier_to_pmcid",
+                    return_value=ResolvedStudyIdentifier(
+                        input_identifier="PMC123",
+                        identifier_type="PMCID",
+                        normalized_identifier="PMC123",
+                        pmcid="PMC123",
+                    ),
+                ),
+                patch.object(
+                    study_download_workflow,
+                    "fetch_pmc_xml",
+                    return_value="new xml",
+                ),
+                patch.object(
+                    study_download_workflow,
+                    "_download_supplements",
+                    side_effect=partial_supplements,
+                ),
+                patch.object(
+                    study_download_workflow,
+                    "_download_article_pdf",
+                    return_value=None,
+                ),
+            ):
+                result = study_download_workflow.run_study_download(
+                    identifier="PMC123",
+                    identifier_type="pmcid",
+                    assistant_home=home,
+                )
+
+            self.assertEqual(result.status, "partial_success")
+            self.assertEqual(result.warnings, ("supplement failed",))
+            self.assertEqual(
+                workspace.article_xml_path.read_text(encoding="utf-8"),
+                "new xml",
+            )
+            self.assertFalse(old_supplement.exists())
+
+    def test_xml_failure_leaves_previous_source_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            home = Path(tmp_dir)
+            workspace = study_download_workflow.StudyWorkspace.from_study_id(
+                "pmc123",
+                assistant_home=home,
+            )
+            study_download_workflow.initialize_workspace(workspace)
+            workspace.article_xml_path.write_text("old xml", encoding="utf-8")
+
+            with (
+                patch.object(
+                    study_download_workflow,
+                    "resolve_study_identifier_to_pmcid",
+                    return_value=ResolvedStudyIdentifier(
+                        input_identifier="PMC123",
+                        identifier_type="PMCID",
+                        normalized_identifier="PMC123",
+                        pmcid="PMC123",
+                    ),
+                ),
+                patch.object(
+                    study_download_workflow,
+                    "fetch_pmc_xml",
+                    side_effect=RuntimeError("XML unavailable"),
+                ),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "XML unavailable"):
+                    study_download_workflow.run_study_download(
+                        identifier="PMC123",
+                        identifier_type="pmcid",
+                        assistant_home=home,
+                    )
+
+            self.assertEqual(
+                workspace.article_xml_path.read_text(encoding="utf-8"),
+                "old xml",
+            )
 
     def test_main_renders_pmc_errors_as_json(self) -> None:
         error = PMCRequestError(

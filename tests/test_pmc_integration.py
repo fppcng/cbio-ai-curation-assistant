@@ -469,6 +469,35 @@ class PmcDownloadSafetyTest(unittest.TestCase):
         self.assertEqual(result.expected_count, 0)
         self.assertEqual(result.outcomes, ())
 
+    def test_oa_failure_without_candidates_marks_discovery_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with (
+                patch.object(
+                    pmc_downloads,
+                    "download_oa_package_files",
+                    side_effect=requests.Timeout("oa unavailable"),
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "fetch_pmc_xml",
+                    return_value="<article />",
+                ),
+                patch.object(
+                    pmc_downloads,
+                    "fetch_pmc_article_html",
+                    return_value="<html />",
+                ),
+            ):
+                result = public_pmc.download_pmc_supplements(
+                    "PMC123",
+                    "PMCID",
+                    tmp_dir,
+                )
+
+        self.assertFalse(result.discovery_complete)
+        self.assertFalse(result.complete)
+        self.assertIn("PMC OA package failed", result.diagnostics[0])
+
     def test_download_returns_successful_files_when_other_urls_fail(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             downloaded_path = Path(tmp_dir) / "table.csv"
@@ -525,7 +554,7 @@ class PmcDownloadSafetyTest(unittest.TestCase):
         self.assertEqual(result.outcomes[1].status, "failed")
         self.assertEqual(result.outcomes[1].error_category, "invalid_response")
 
-    def test_second_download_reuses_present_files_and_retries_only_missing(self) -> None:
+    def test_fresh_download_does_not_reuse_present_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
             first = root / "one.docx"
@@ -574,9 +603,9 @@ class PmcDownloadSafetyTest(unittest.TestCase):
         self.assertTrue(result.complete)
         self.assertEqual(
             [outcome.status for outcome in result.outcomes],
-            ["reused", "reused", "downloaded"],
+            ["downloaded", "downloaded", "downloaded"],
         )
-        download_once.assert_called_once()
+        self.assertEqual(download_once.call_count, 3)
 
     def test_invalid_local_file_does_not_prevent_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -619,17 +648,19 @@ class PmcDownloadSafetyTest(unittest.TestCase):
         self.assertEqual(result.outcomes[0].status, "downloaded")
         download_once.assert_called_once()
 
-    def test_manifest_source_mapping_reuses_content_disposition_filename(self) -> None:
+    def test_fresh_download_ignores_preexisting_matching_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
-            renamed = root / "server-assigned.csv"
-            renamed.write_text("sample,value\nS1,1\n", encoding="utf-8")
+            existing = root / "original-name.csv"
+            existing.write_text("sample,value\nS1,1\n", encoding="utf-8")
             source_url = "https://example.org/original-name.csv"
             candidate = public_pmc.SupplementCandidate(
                 source_url=source_url,
                 expected_filename="original-name.csv",
                 discovered_from=("xml",),
             )
+            downloaded = root / "original-name_1.csv"
+            downloaded.write_text("sample,value\nS1,2\n", encoding="utf-8")
             with (
                 patch.object(
                     pmc_downloads,
@@ -638,7 +669,13 @@ class PmcDownloadSafetyTest(unittest.TestCase):
                 ),
                 patch.object(
                     pmc_downloads,
+                    "download_oa_package_files",
+                    return_value=[],
+                ),
+                patch.object(
+                    pmc_downloads,
                     "download_file_once",
+                    return_value=downloaded,
                 ) as download_once,
             ):
                 result = public_pmc.download_pmc_supplements(
@@ -647,13 +684,15 @@ class PmcDownloadSafetyTest(unittest.TestCase):
                     tmp_dir,
                     xml_text="<article />",
                     article_html="",
-                    known_paths={source_url: renamed},
                 )
+            existing_content = existing.read_text(encoding="utf-8")
+            downloaded_path = str(downloaded.resolve())
 
         self.assertTrue(result.complete)
-        self.assertEqual(result.outcomes[0].status, "reused")
-        self.assertEqual(result.outcomes[0].paths, (str(renamed.resolve()),))
-        download_once.assert_not_called()
+        self.assertEqual(existing_content, "sample,value\nS1,1\n")
+        self.assertEqual(result.outcomes[0].status, "downloaded")
+        self.assertEqual(result.outcomes[0].paths, (downloaded_path,))
+        download_once.assert_called_once()
 
 
 if __name__ == "__main__":

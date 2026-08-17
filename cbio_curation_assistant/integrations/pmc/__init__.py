@@ -25,7 +25,6 @@ from cbio_curation_assistant.integrations.pmc.downloads import (
     download_file,
     download_oa_package_files,
     download_pmc_supplements,
-    validate_local_supplement,
     validate_downloaded_content,
 )
 from cbio_curation_assistant.integrations.pmc.discovery import (
@@ -41,7 +40,6 @@ from cbio_curation_assistant.integrations.pmc.identifiers import (
     resolve_study_identifier_to_pmcid,
 )
 from cbio_curation_assistant.integrations.pmc.models import (
-    DownloadedSupplement,
     PMCErrorClassification,
     PMCRequestError,
     ResolvedStudyIdentifier,
@@ -56,7 +54,6 @@ __all__ = [
     "NCBI_CONTACT_EMAIL",
     "NCBI_TIMEOUT_SECONDS",
     "NCBI_TOOL_NAME",
-    "DownloadedSupplement",
     "PMCErrorClassification",
     "PMCRequestError",
     "PMC_DOWNLOAD_RETRY_ATTEMPTS",
@@ -89,5 +86,4 @@ __all__ = [
     "resolve_study_identifier_to_pmcid",
     "run_with_pmc_retry",
     "validate_downloaded_content",
-    "validate_local_supplement",
 ]
