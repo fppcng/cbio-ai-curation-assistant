@@ -28,12 +28,79 @@ required or derived output field:
 Keep `source_column` verbatim. `search_query` is optional and must describe
 source meaning rather than name a preselected cBioPortal attribute.
 
+## Search artifacts
+
+The search command writes two artifacts while returning only paths and counts
+on stdout:
+
+- `clinical_dictionary_mapping.json` is the canonical, complete audit report.
+  Do not print or read it in full merely to make decisions.
+- `clinical_dictionary_worklist.json` is the compact, deduplicated review view
+  intended for the agent. It contains five or fewer candidates per query.
+
+The worklist declares positional field names once and stores repeated candidate
+metadata in an `attributes` catalog:
+
+```json
+{
+  "attribute_fields": [
+    "display_name",
+    "description",
+    "datatype",
+    "attribute_type",
+    "priority"
+  ],
+  "attributes": {
+    "AGE": [
+      "Diagnosis Age",
+      "Age at diagnosis in years.",
+      "NUMBER",
+      "PATIENT",
+      "1"
+    ]
+  },
+  "source_fields": ["file", "sheet", "column"],
+  "candidate_fields": ["column_header", "score"],
+  "mappings": [
+    {
+      "id": "supplement.xlsx|Patients|Age",
+      "source": ["supplement.xlsx", "Patients", "Age"],
+      "query": "age at diagnosis",
+      "candidates": [["AGE", 0.91]]
+    }
+  ]
+}
+```
+
+Review every worklist candidate. Similarity scores rank candidates; they do
+not establish semantic correctness.
+
 ## Decisions
 
-The search command writes a report with five or fewer candidates and
-`decision: null` for every query. Complete every decision before generating
-the clinical files. Similarity scores rank candidates; they do not establish
-semantic correctness.
+Record decisions in a small sidecar instead of copying or editing the canonical
+report directly:
+
+```json
+{
+  "schema_version": 1,
+  "decisions": [
+    {
+      "id": "supplement.xlsx|Patients|Age",
+      "decision": {
+        "status": "standard",
+        "selected_column_header": "AGE",
+        "reason": "The source reports patient age at diagnosis."
+      }
+    }
+  ]
+}
+```
+
+The `id` must match a worklist mapping. Apply the sidecar with
+`clinical-dictionary apply-decisions`; it merges decisions into the canonical
+report, rejects unknown or duplicate ids, and rejects a standard attribute that
+was not among the recorded candidates. Complete every decision before
+generating the clinical files.
 
 For a standard mapping:
 

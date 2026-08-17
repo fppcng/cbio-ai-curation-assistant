@@ -30,9 +30,17 @@ cbio-curation clinical-dictionary search \
   --input "<clinical_dictionary_queries.json>" \
   --limit 5 \
   --output "<result.workspace.reports>/clinical_dictionary_mapping.json" \
-  --json
+  --worklist-output "<result.workspace.reports>/clinical_dictionary_worklist.json" \
+  --summary-json
 ```
-Review all candidates and complete every report decision. Choose by meaning, not score alone. Standard mappings use the selected dictionary header, metadata, and `attribute_type` placement; otherwise follow the custom-attribute rules below.
+Review all candidates in the compact worklist and create `clinical_dictionary_decisions.json` as described in the reference. Choose by meaning, not score alone. Do not print or read the full canonical mapping report merely to make decisions. Standard mappings use the selected dictionary header, metadata, and `attribute_type` placement; otherwise follow the custom-attribute rules below. Apply the decisions without replacing the canonical candidate evidence:
+```bash
+cbio-curation clinical-dictionary apply-decisions \
+  --report "<result.workspace.reports>/clinical_dictionary_mapping.json" \
+  --input "<result.workspace.reports>/clinical_dictionary_decisions.json" \
+  --summary-json
+```
+Do not generate the clinical files until the application summary reports `undecided_count: 0`.
 10. Generate clinical files under `result.workspace.curated`:
   - `meta_clinical_sample.txt`;
   - `data_clinical_sample.txt`;

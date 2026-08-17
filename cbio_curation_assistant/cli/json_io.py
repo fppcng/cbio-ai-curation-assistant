@@ -25,4 +25,17 @@ def write_json_object(path: Path, payload: Mapping[str, Any]) -> None:
     )
 
 
-__all__ = ["load_json_object", "write_json_object"]
+def write_compact_json_object(path: Path, payload: Mapping[str, Any]) -> None:
+    """Write a compact JSON object intended for low-context agent review."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(dict(payload), separators=(",", ":"), ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+__all__ = [
+    "load_json_object",
+    "write_compact_json_object",
+    "write_json_object",
+]

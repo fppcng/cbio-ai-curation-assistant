@@ -238,6 +238,233 @@ class ClinicalDictionaryCliTest(unittest.TestCase):
             ["age", "sex"],
         )
 
+    def test_summary_search_writes_a_compact_deduplicated_worklist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            dictionary_path = root / "dictionary.json"
+            input_path = root / "queries.json"
+            report_path = root / "mapping.json"
+            worklist_path = root / "worklist.json"
+            dictionary_path.write_text(
+                json.dumps(
+                    [
+                        _attribute(
+                            "AGE",
+                            "Diagnosis Age",
+                            "Age at diagnosis in years.",
+                            datatype="NUMBER",
+                        ),
+                        _attribute("SEX", "Sex", "Patient sex."),
+                        _attribute("STAGE", "Stage", "Tumor stage."),
+                        _attribute("SITE", "Site", "Tumor site."),
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            input_path.write_text(
+                json.dumps(
+                    {
+                        "study_id": "synthetic-study",
+                        "queries": [
+                            {"id": "age", "source_column": "Age"},
+                            {"id": "sex", "source_column": "Sex"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = cli.main(
+                    [
+                        "clinical-dictionary",
+                        "search",
+                        "--input",
+                        str(input_path),
+                        "--dictionary",
+                        str(dictionary_path),
+                        "--minimum-score",
+                        "0",
+                        "--output",
+                        str(report_path),
+                        "--worklist-output",
+                        str(worklist_path),
+                        "--summary-json",
+                    ]
+                )
+
+            payload = json.loads(stdout.getvalue())
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            worklist = json.loads(worklist_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["status"], "success")
+        self.assertNotIn("report", payload["result"])
+        self.assertEqual(payload["result"]["query_count"], 2)
+        self.assertEqual(payload["result"]["candidate_count"], 8)
+        self.assertEqual(report["candidate_limit"], 5)
+        self.assertEqual(len(report["mappings"][0]["candidates"]), 4)
+        self.assertEqual(worklist["schema_version"], 1)
+        self.assertEqual(
+            worklist["attribute_fields"],
+            [
+                "display_name",
+                "description",
+                "datatype",
+                "attribute_type",
+                "priority",
+            ],
+        )
+        self.assertEqual(len(worklist["attributes"]), 4)
+        self.assertEqual(
+            worklist["mappings"][0]["candidates"][0][0],
+            report["mappings"][0]["candidates"][0]["column_header"],
+        )
+
+    def test_apply_decisions_merges_a_sidecar_without_printing_the_report(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            report_path = root / "mapping.json"
+            decisions_path = root / "decisions.json"
+            report_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "study_id": "synthetic-study",
+                        "mappings": [
+                            {
+                                "id": "age",
+                                "source": {"column": "Age"},
+                                "candidates": [{"column_header": "AGE"}],
+                                "decision": None,
+                            },
+                            {
+                                "id": "notes",
+                                "source": {"column": "Notes"},
+                                "candidates": [],
+                                "decision": None,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            decisions_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "decisions": [
+                            {
+                                "id": "age",
+                                "decision": {
+                                    "status": "standard",
+                                    "selected_column_header": "AGE",
+                                    "reason": "The source reports diagnosis age.",
+                                },
+                            },
+                            {
+                                "id": "notes",
+                                "decision": {
+                                    "status": "excluded",
+                                    "reason": "Administrative notes.",
+                                },
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = cli.main(
+                    [
+                        "clinical-dictionary",
+                        "apply-decisions",
+                        "--report",
+                        str(report_path),
+                        "--input",
+                        str(decisions_path),
+                        "--summary-json",
+                    ]
+                )
+
+            payload = json.loads(stdout.getvalue())
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            payload["command"],
+            "clinical-dictionary.apply-decisions",
+        )
+        self.assertNotIn("report", payload["result"])
+        self.assertEqual(payload["result"]["applied_decision_count"], 2)
+        self.assertEqual(payload["result"]["undecided_count"], 0)
+        self.assertEqual(
+            [mapping["decision"]["status"] for mapping in report["mappings"]],
+            ["standard", "excluded"],
+        )
+
+    def test_apply_decisions_rejects_a_standard_outside_the_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            report_path = root / "mapping.json"
+            decisions_path = root / "decisions.json"
+            report_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "mappings": [
+                            {
+                                "id": "age",
+                                "candidates": [{"column_header": "AGE"}],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            decisions_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "decisions": [
+                            {
+                                "id": "age",
+                                "decision": {
+                                    "status": "standard",
+                                    "selected_column_header": "SEX",
+                                    "reason": "Incorrect selection.",
+                                },
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = cli.main(
+                    [
+                        "clinical-dictionary",
+                        "apply-decisions",
+                        "--report",
+                        str(report_path),
+                        "--input",
+                        str(decisions_path),
+                        "--summary-json",
+                    ]
+                )
+
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["status"], "error")
+        self.assertIn("not among the recorded candidates", payload["error"]["message"])
+
     def test_validate_uses_the_structured_success_envelope(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)

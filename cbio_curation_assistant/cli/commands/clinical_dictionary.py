@@ -29,7 +29,16 @@ from cbio_curation_assistant.cbioportal.clinical_mapping.report_builder import (
 from cbio_curation_assistant.cbioportal.clinical_mapping.validation import (
     validate_clinical_mapping_report,
 )
-from cbio_curation_assistant.cli.json_io import load_json_object, write_json_object
+from cbio_curation_assistant.cbioportal.clinical_mapping.worklist import (
+    apply_clinical_mapping_decisions,
+    build_clinical_mapping_worklist,
+    clinical_mapping_decision_summary,
+)
+from cbio_curation_assistant.cli.json_io import (
+    load_json_object,
+    write_compact_json_object,
+    write_json_object,
+)
 from cbio_curation_assistant.cli.renderers.clinical_dictionary import (
     print_search_report,
     print_validation_result,
@@ -103,6 +112,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional path where the bare mapping report is written.",
     )
     search_parser.add_argument(
+        "--worklist-output",
+        type=Path,
+        help=(
+            "Optional path where a compact, deduplicated agent review worklist "
+            "is written."
+        ),
+    )
+    search_parser.add_argument(
         "-l",
         "--limit",
         default=DEFAULT_LIMIT,
@@ -116,12 +133,42 @@ def _build_parser() -> argparse.ArgumentParser:
         type=float,
         help="Minimum ranking score for returned candidates.",
     )
-    search_parser.add_argument(
+    search_rendering = search_parser.add_mutually_exclusive_group()
+    search_rendering.add_argument(
         "--json",
         action="store_true",
         help="Print the mapping report in the shared JSON envelope.",
     )
+    search_rendering.add_argument(
+        "--summary-json",
+        action="store_true",
+        help=(
+            "Print only report paths and counts in the shared JSON envelope. "
+            "Requires --output."
+        ),
+    )
     _add_dictionary_argument(search_parser)
+
+    apply_parser = subparsers.add_parser(
+        "apply-decisions",
+        description=(
+            "Merge a compact decisions sidecar into a canonical clinical "
+            "dictionary mapping report."
+        ),
+    )
+    apply_parser.add_argument("--report", required=True, type=Path)
+    apply_parser.add_argument("-i", "--input", required=True, type=Path)
+    apply_parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="Optional output report path. Defaults to overwriting --report.",
+    )
+    apply_parser.add_argument(
+        "--summary-json",
+        action="store_true",
+        help="Print applied and remaining decision counts as JSON.",
+    )
 
     validate_parser = subparsers.add_parser(
         "validate",
@@ -177,6 +224,17 @@ def _single_query(
 
 
 def _run_search(args: argparse.Namespace) -> CommandOutcome:
+    if args.summary_json and args.output is None:
+        raise ValueError("--summary-json requires --output.")
+    if args.worklist_output is not None and args.output is None:
+        raise ValueError("--worklist-output requires --output.")
+    if (
+        args.output is not None
+        and args.worklist_output is not None
+        and args.output.resolve() == args.worklist_output.resolve()
+    ):
+        raise ValueError("--output and --worklist-output must be different paths.")
+
     study_id, queries = (
         _load_batch_queries(args.input)
         if args.input is not None
@@ -189,8 +247,15 @@ def _run_search(args: argparse.Namespace) -> CommandOutcome:
         limit=args.limit,
         minimum_score=args.minimum_score,
     )
+    worklist = (
+        build_clinical_mapping_worklist(report)
+        if args.worklist_output is not None
+        else None
+    )
     if args.output is not None:
         write_json_object(args.output, report.to_dict())
+    if args.worklist_output is not None and worklist is not None:
+        write_compact_json_object(args.worklist_output, worklist)
 
     if args.json:
         return command_result(
@@ -203,7 +268,65 @@ def _run_search(args: argparse.Namespace) -> CommandOutcome:
                 "report": report,
             },
         )
+    if args.summary_json:
+        candidate_counts = [
+            len(mapping.candidates) for mapping in report.mappings
+        ]
+        return command_result(
+            "clinical-dictionary.search",
+            status="success",
+            result={
+                "report_path": str(args.output.resolve()),
+                "worklist_path": (
+                    str(args.worklist_output.resolve())
+                    if args.worklist_output is not None
+                    else None
+                ),
+                "query_count": len(report.mappings),
+                "candidate_count": sum(candidate_counts),
+                "queries_without_candidates": sum(
+                    count == 0 for count in candidate_counts
+                ),
+                "awaiting_decision": len(report.mappings),
+            },
+        )
     print_search_report(report, args.output)
+    return EXIT_SUCCESS
+
+
+def _run_apply_decisions(args: argparse.Namespace) -> CommandOutcome:
+    report = ClinicalMappingReport.from_dict(
+        load_json_object(
+            args.report,
+            description="Clinical dictionary mapping report",
+        )
+    )
+    decisions_payload = load_json_object(
+        args.input,
+        description="Clinical dictionary decisions input",
+    )
+    updated_report, applied_count = apply_clinical_mapping_decisions(
+        report,
+        decisions_payload,
+    )
+    output_path = args.output if args.output is not None else args.report
+    if output_path.resolve() == args.input.resolve():
+        raise ValueError("Decision input and report output must be different paths.")
+    write_json_object(output_path, updated_report.to_dict())
+    result = {
+        "report_path": str(output_path.resolve()),
+        "applied_decision_count": applied_count,
+        **clinical_mapping_decision_summary(updated_report),
+    }
+    if args.summary_json:
+        return command_result(
+            "clinical-dictionary.apply-decisions",
+            status="success",
+            result=result,
+        )
+    print(f"Clinical dictionary decisions applied: {applied_count}")
+    print(f"Mappings awaiting decision: {result['undecided_count']}")
+    print(f"Mapping report: {output_path.resolve()}")
     return EXIT_SUCCESS
 
 
@@ -246,6 +369,8 @@ def run(argv: Sequence[str]) -> CommandOutcome:
     args = _build_parser().parse_args(argv)
     if args.clinical_dictionary_command == "search":
         return _run_search(args)
+    if args.clinical_dictionary_command == "apply-decisions":
+        return _run_apply_decisions(args)
     if args.clinical_dictionary_command == "validate":
         return _run_validate(args)
     raise ValueError(
