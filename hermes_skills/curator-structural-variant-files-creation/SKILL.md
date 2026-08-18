@@ -46,6 +46,28 @@ When a source file is an Excel workbook, inspect any cell comments, notes, or an
 - Do not collapse rows solely because their genes and breakpoint coordinates match. Treat differences in orientation, source event identifier, connection type, homology, or read support as meaningful unless the source establishes equivalence.
 - Deduplicate only with a source-supported criterion. Report the criterion and the source identifiers of every retained and removed row.
 
+### Pitfall: repeated breakpoint headers
+
+- Structural-variant tables frequently contain two physical columns with the same header, such as two columns both named `Breakpoint`, `Position`, `Chromosome`, or `Gene`. Never assume that repeated headers are redundant.
+- Preserve physical column identity before constructing row dictionaries; inspect columns by position rather than using duplicate header text as a dictionary key.
+- For a two-ended structural-variant record:
+  - map the first physical endpoint column to Site1;
+  - map the second physical endpoint column to Site2;
+  - preserve both original values independently;
+  - record the physical source-column identifier used for each endpoint;
+  - verify both endpoints against the original source row.
+- Do not create Site1 and Site2 from the same dictionary key, fallback value, or
+  physical source column unless the source explicitly contains one shared
+  endpoint value and documents that interpretation.
+- The following conditions MUST fail semantic validation:
+  - a source row with different breakpoint values produces identical output
+    endpoints;
+  - an interchromosomal source event becomes intrachromosomal;
+  - the first or second endpoint cannot be traced to its original physical source column;
+  - Site1 or Site2 is populated through an unresolved duplicate header;
+  - all output events unexpectedly have identical Site1 and Site2 coordinates.
+- A repeated gene pair does not justify breakpoint deduplication.
+
 ## Workflow
 1. Reuse the `workspace_paths.json` supplied by the calling workflow after verifying its supported `schema_version`, successful `status`, matching `result.study_id`, current assistant home, and existing `result.manifests.study`. Run workspace discovery only as a fallback when no valid context was supplied or a cached canonical path fails:
 ```bash
