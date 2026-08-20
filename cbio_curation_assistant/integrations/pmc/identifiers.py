@@ -10,15 +10,6 @@ from cbio_curation_assistant.integrations.pmc.models import (
 )
 
 
-def detect_pubmed_identifier_type(identifier: str) -> str | None:
-    value = (identifier or "").strip()
-    if re.fullmatch(r"PMC\d+", value, flags=re.IGNORECASE):
-        return "PMCID"
-    if re.fullmatch(r"PMID\d+", value, flags=re.IGNORECASE):
-        return "PMID"
-    return None
-
-
 def normalize_pmcid(value: str) -> str:
     """Return a PMCID in PMC123456 format."""
     raw = value.strip()
@@ -39,22 +30,19 @@ def pmcid_numeric(pmcid: str) -> str:
 def resolve_study_identifier_to_pmcid(
     identifier: str,
     *,
-    identifier_type: str | None = None,
+    identifier_type: str,
     pmid_resolver: Callable[[str], str] | None = None,
 ) -> ResolvedStudyIdentifier:
     """Resolve a user-supplied PMID or PMCID to a normalized PMCID.
 
-    When ``identifier_type`` is provided, the caller has already established
-    whether an otherwise ambiguous value such as ``"123456"`` is a PMID or
-    PMCID. Without it, the identifier must include an explicit ``PMID`` or
-    ``PMC`` prefix.
+    The caller must state which of the two it is, because a bare number such
+    as ``"123456"`` is a valid PMID and a valid PMCID alike. A PMCID is
+    normalized locally; a PMID is resolved through ``pmid_resolver``, which
+    defaults to the NCBI ID Converter API.
     """
     value = (identifier or "").strip()
-    resolved_type = (
-        identifier_type.strip().upper()
-        if identifier_type is not None
-        else detect_pubmed_identifier_type(value)
-    )
+    resolved_type = identifier_type.strip().upper()
+
     if resolved_type == "PMCID":
         normalized_identifier = normalize_pmcid(value)
         return ResolvedStudyIdentifier(
@@ -63,6 +51,7 @@ def resolve_study_identifier_to_pmcid(
             normalized_identifier=normalized_identifier,
             pmcid=normalized_identifier,
         )
+
     if resolved_type == "PMID":
         normalized_identifier = re.sub(r"\D", "", value)
         if not normalized_identifier:
@@ -79,15 +68,11 @@ def resolve_study_identifier_to_pmcid(
             normalized_identifier=normalized_identifier,
             pmcid=pmid_resolver(normalized_identifier),
         )
-    if identifier_type is not None:
-        raise ValueError("identifier_type must be either 'pmid' or 'pmcid'.")
-    raise ValueError(
-        "Identifier must be a numeric PMID or a PMCID such as PMC123456."
-    )
+
+    raise ValueError("Identifier type must be either 'pmid' or 'pmcid'.")
 
 
 __all__ = [
-    "detect_pubmed_identifier_type",
     "normalize_pmcid",
     "pmcid_numeric",
     "resolve_study_identifier_to_pmcid",

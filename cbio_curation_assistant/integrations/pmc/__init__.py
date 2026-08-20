@@ -35,7 +35,6 @@ from cbio_curation_assistant.integrations.pmc.discovery import (
     discover_supplement_urls_from_xml,
 )
 from cbio_curation_assistant.integrations.pmc.identifiers import (
-    detect_pubmed_identifier_type,
     normalize_pmcid,
     resolve_study_identifier_to_pmcid,
 )
@@ -65,7 +64,6 @@ __all__ = [
     "SupplementDownloadResult",
     "SupplementOutcome",
     "classify_pmc_error",
-    "detect_pubmed_identifier_type",
     "download_file",
     "download_oa_package_files",
     "download_pmc_supplements",

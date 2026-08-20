@@ -18,41 +18,7 @@ from cbio_curation_assistant.integrations.pmc import (
 )
 
 
-class PmcPublicApiTest(unittest.TestCase):
-    def test_public_identifier_resolution_accepts_an_injected_pmid_resolver(
-        self,
-    ) -> None:
-        converter = Mock(return_value="PMC789")
-
-        resolved = public_pmc.resolve_study_identifier_to_pmcid(
-            "PMID456",
-            pmid_resolver=converter,
-        )
-
-        converter.assert_called_once_with("456")
-        self.assertEqual(resolved.to_dict()["pmcid"], "PMC789")
-
-    def test_public_identifier_resolution_accepts_an_explicit_type(self) -> None:
-        converter = Mock(return_value="PMC789")
-
-        resolved = public_pmc.resolve_study_identifier_to_pmcid(
-            "456",
-            identifier_type="pmid",
-            pmid_resolver=converter,
-        )
-
-        converter.assert_called_once_with("456")
-        self.assertEqual(resolved.identifier_type, "PMID")
-        self.assertEqual(resolved.to_dict()["pmcid"], "PMC789")
-
-
 class PmcIdentifierTest(unittest.TestCase):
-    def test_identifier_type_detection_is_explicit(self) -> None:
-        self.assertEqual(public_pmc.detect_pubmed_identifier_type("pmc123"), "PMCID")
-        self.assertEqual(public_pmc.detect_pubmed_identifier_type("PMID456"), "PMID")
-        self.assertIsNone(public_pmc.detect_pubmed_identifier_type("456"))
-        self.assertIsNone(public_pmc.detect_pubmed_identifier_type("PMC-123"))
-
     def test_normalize_pmcid_accepts_common_forms(self) -> None:
         self.assertEqual(public_pmc.normalize_pmcid("pmc123"), "PMC123")
         self.assertEqual(public_pmc.normalize_pmcid("123"), "PMC123")
@@ -68,6 +34,7 @@ class PmcIdentifierTest(unittest.TestCase):
         converter = Mock()
         resolved = public_pmc.resolve_study_identifier_to_pmcid(
             "PMC123",
+            identifier_type="pmcid",
             pmid_resolver=converter,
         )
 
@@ -80,6 +47,20 @@ class PmcIdentifierTest(unittest.TestCase):
         converter = Mock(return_value="PMC789")
         resolved = public_pmc.resolve_study_identifier_to_pmcid(
             "PMID456",
+            identifier_type="pmid",
+            pmid_resolver=converter,
+        )
+
+        converter.assert_called_once_with("456")
+        self.assertEqual(resolved.identifier_type, "PMID")
+        self.assertEqual(resolved.normalized_identifier, "456")
+        self.assertEqual(resolved.pmcid, "PMC789")
+
+    def test_bare_numeric_identifier_uses_the_declared_type(self) -> None:
+        converter = Mock(return_value="PMC789")
+        resolved = public_pmc.resolve_study_identifier_to_pmcid(
+            "456",
+            identifier_type="pmid",
             pmid_resolver=converter,
         )
 
