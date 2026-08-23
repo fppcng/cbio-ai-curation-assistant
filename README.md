@@ -1,20 +1,41 @@
 # cBioPortal AI Curation Assistant
 
-AI-assisted cBioPortal study curation powered by Hermes.
+<table align="center">
+  <tr>
+    <td align="center">
+      <img src="docs/GSoC-Horizontal.svg" alt="Google Summer of Code" height="44">
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+      <img src="docs/cBioportalLogo2024.png" alt="cBioPortal" height="44">
+      <br><br>
+      <b>Google Summer of Code 2026</b>
+      <br>
+      This project was developed during Google Summer of Code 2026 with
+      <a href="https://www.cbioportal.org/">cBioPortal</a>.
+      <br><br>
+      <a href="GSOC_2026_FINAL_SUBMISSION.md"><b>Read the GSoC 2026 Final Submission</b></a>
+    </td>
+  </tr>
+</table>
 
-The assistant can be used from:
+## Overview
 
-* the Hermes terminal UI (TUI)
-* Slack
+cBioPortal AI Curation Assistant is an AI-assisted system for curating cancer genomics studies into cBioPortal-compatible datasets.
 
-The Docker setup includes:
+It uses an agent-based workflow powered by Hermes together with specialized curation skills, cBioPortal validation, and Genome Nexus mutation annotation.
 
-* Hermes Agent
-* the cBioPortal curation assistant and bundled skills
-* the cBioPortal validator
-* a dedicated Genome Nexus sidecar for mutation annotation
-* persistent Hermes configuration
-* shared study storage
+The assistant can be used through:
+
+- the Hermes terminal UI (TUI)
+- Slack
+
+The Docker environment includes:
+
+- Hermes Agent
+- cBioPortal curation assistant and bundled skills
+- cBioPortal validator
+- Genome Nexus mutation annotation service
+- persistent Hermes configuration
+- shared study storage
 
 ## Requirements
 
